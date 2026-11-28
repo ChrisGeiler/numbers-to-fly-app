@@ -1,6 +1,21 @@
 -- All fixtures and the HTTP transport stub roll back. No mail leaves this test.
 begin;
 set local statement_timeout='20s';
+do $$ declare example record; greeting text; begin
+  for example in select * from (values
+    ('Chris Geiler','Hi Chris,'),
+    (E'  \tCharleen Herrmann  ','Hi Charleen,'),
+    ('Anne-Marie Smith','Hi Anne-Marie,'),
+    ('Élodie Martin','Hi Élodie,'),
+    ('V-Man','Hi V-Man,'),
+    ('   ','Hi there,'),
+    (null::text,'Hi there,')
+  ) as cases(full_name,expected) loop
+    greeting:=split_part(league_private.approval_welcome_email(
+      example.full_name,'test@example.invalid','Oz League <ozleague@flywithcruza.com>')->>'text',E'\n',1);
+    if greeting is distinct from example.expected then raise exception 'Incorrect first-name greeting: %',greeting; end if;
+  end loop;
+end $$;
 select set_config('league.approval_user',gen_random_uuid()::text,true);
 insert into auth.users(id,email,email_confirmed_at) values
   (current_setting('league.approval_user')::uuid,'confirmed-competitor@example.invalid',now());
