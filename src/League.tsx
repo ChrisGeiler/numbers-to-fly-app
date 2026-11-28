@@ -105,6 +105,7 @@ export default function League({
 }) {
   const [session, setSession] = useState<Session | null>(null);
   const [owner, setOwner] = useState(false);
+  const [accountAccessCheckedFor, setAccountAccessCheckedFor] = useState<string | null>(null);
   const [organiserSection, setOrganiserSection] = useState<OrganiserSection>(sectionFromHash);
   const organiserLayout = owner && (preview || session?.user.email?.toLowerCase() === "flywithcruza@gmail.com");
   const hideOrganiserSection = (section: OrganiserSection) => organiserLayout && organiserSection !== section;
@@ -293,6 +294,7 @@ export default function League({
   useEffect(() => {
     const id = ++epoch.current;
     setOwner(false);
+    setAccountAccessCheckedFor(null);
     setAppAccess(false);
     setEntries([]);
     setNote({});
@@ -305,6 +307,7 @@ export default function League({
       if (id !== epoch.current) return;
       setOwner(a.data === true);
       setAppAccess(b.data === true);
+      if (!a.error) setAccountAccessCheckedFor(session.user.id);
     });
   }, [session?.user.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -831,6 +834,7 @@ export default function League({
         {session && (
           <div hidden={hideOrganiserSection("registration")}>
           <LeagueRegistration
+            key={session.user.id}
             client={client}
             userId={session.user.id}
             owner={owner}
@@ -839,6 +843,7 @@ export default function League({
             onHomeStateChange={rememberHomeState}
             onAccessChange={setRegistrationAccess}
             preview={preview}
+            autoPromptReady={accountAccessCheckedFor === session.user.id}
           />
           </div>
         )}

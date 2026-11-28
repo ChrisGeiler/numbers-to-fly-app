@@ -22,6 +22,7 @@ export default function LeagueRegistration({
   onHomeStateChange,
   onAccessChange,
   preview = false,
+  autoPromptReady = true,
 }: {
   client: typeof supabase;
   userId: string;
@@ -31,6 +32,7 @@ export default function LeagueRegistration({
   onHomeStateChange: (state: string) => void;
   onAccessChange: (status: RegistrationAccess) => void;
   preview?: boolean;
+  autoPromptReady?: boolean;
 }) {
   const [requests, setRequests] = useState<Registration[]>([]);
   const [status, setStatus] = useState("");
@@ -39,7 +41,30 @@ export default function LeagueRegistration({
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [limit, setLimit] = useState(100);
   const requestVersion = useRef(0);
+  const registrationDialog = useRef<HTMLDialogElement>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
+  const [checkedUserId, setCheckedUserId] = useState<string | null>(null);
+  const [dismissed, setDismissed] = useState(false);
+  const [manuallyOpened, setManuallyOpened] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
   const own = requests.find((row) => row.user_id === userId);
+  const needsRegistration = !owner && !loading && checkedUserId === userId && !own;
+  const promptOpen = !owner && ((needsRegistration && ((autoPromptReady && !dismissed) || manuallyOpened)) || submitted);
+  useEffect(() => {
+    const dialog = registrationDialog.current;
+    if (!dialog) return;
+    if (promptOpen && !dialog.open) {
+      dialog.showModal();
+      if (!submitted) nameInput.current?.focus();
+    } else if (!promptOpen && dialog.open) {
+      dialog.close();
+    }
+  }, [promptOpen, submitted]);
+  function closeRegistrationDialog() {
+    setDismissed(true);
+    setManuallyOpened(false);
+    setSubmitted(false);
+  }
   useEffect(() => {
     if (own?.region && regions.includes(own.region)) onHomeStateChange(own.region);
   }, [own?.region, regions, onHomeStateChange]);
@@ -56,11 +81,13 @@ export default function LeagueRegistration({
     const response = await query;
     if (version !== requestVersion.current) return;
     if (response.error) {
+      setCheckedUserId(null);
       setStatus(
         "Registration could not be checked. Please retry before uploading.",
       );
       onAccessChange(owner ? "approved" : "error");
     } else {
+      setCheckedUserId(userId);
       const rows = (response.data ?? []) as Registration[];
       setRequests(rows);
       onAccessChange(
@@ -78,6 +105,7 @@ export default function LeagueRegistration({
     onAccessChange(owner ? "approved" : "checking");
     void refresh().catch(() => {
       if (active) {
+        setCheckedUserId(null);
         setStatus("Registration could not be checked. Please retry.");
         onAccessChange(owner ? "approved" : "error");
         setLoading(false);
@@ -102,6 +130,8 @@ export default function LeagueRegistration({
           region: homeState,
         });
       if (response.error) throw new Error(response.error.message);
+      setSubmitted(true);
+      onAccessChange("pending");
       setStatus(
         "Registration requested. You can enter rounds once the organiser approves you.",
       );
@@ -271,46 +301,45 @@ export default function LeagueRegistration({
           )}
         </div>
       ) : (
-        <form
-          className="league-form-card"
-          aria-label="League registration"
-          onSubmit={register}
-        >
-          <h3>Request permission to enter</h3>
-          <p>
-            Tell the organiser who you are. Your registration details are
-            visible only to you and the organiser.
-          </p>
-          <label>
-            Competitor name
-            <input
-              name="public_name"
-              required
-              minLength={2}
-              maxLength={60}
-              autoComplete="name"
-            />
-          </label>
-          <label>
-            State council
-            <select
-              required
-              value={homeState}
-              onChange={(event) => onHomeStateChange(event.target.value)}
-            >
-              <option value="" disabled>
-                Select state council
-              </option>
-              {regions.map((region) => (
-                <option key={region}>{region}</option>
-              ))}
-            </select>
-          </label>
-          <button className="league-button" disabled={busy}>
-            Request registration ↗
-          </button>
-        </form>
+        <div className="league-form-card">
+          <h3>Complete your league registration</h3>
+          <p>You’re signed in. Add your competitor name and state council to request entry.</p>
+          <button className="league-button" disabled={!needsRegistration || busy}
+            onClick={() => { setDismissed(false); setManuallyOpened(true); }}>Complete registration</button>
+        </div>
       )}
+      <dialog ref={registrationDialog} className="league-registration-dialog"
+        aria-labelledby="league-registration-dialog-title"
+        onCancel={event => { if (busy) event.preventDefault(); }}
+        onClose={closeRegistrationDialog}>
+        <div className="league-section-top">
+          <h2 id="league-registration-dialog-title">{submitted ? "Registration requested" : "Complete your league registration"}</h2>
+          <button type="button" className="league-secondary" disabled={busy}
+            onClick={() => registrationDialog.current?.close()}>Close</button>
+        </div>
+        {submitted ? (
+          <div>
+            <p>Your request has been sent to the organiser. You’ll receive an email when your registration is approved, then you can enter rounds and upload tracks.</p>
+            <button type="button" className="league-button" onClick={() => registrationDialog.current?.close()}>Done</button>
+          </div>
+        ) : (
+          <form className="league-form-card" aria-label="League registration" onSubmit={register}>
+            <p>You’re signed in. Enter your details below to finish requesting registration.</p>
+            <p className="league-caption">Your details are visible only to you and the organiser. You can upload tracks once the organiser approves your request.</p>
+            {status && <p className="league-notice" role="status">{status}</p>}
+            <label>Competitor name
+              <input ref={nameInput} name="public_name" required minLength={2} maxLength={60} autoComplete="name" />
+            </label>
+            <label>State council
+              <select required value={homeState} onChange={event => onHomeStateChange(event.target.value)}>
+                <option value="" disabled>Select state council</option>
+                {regions.map(region => <option key={region}>{region}</option>)}
+              </select>
+            </label>
+            <button className="league-button" disabled={busy}>{busy ? "Submitting…" : "Request registration"}</button>
+          </form>
+        )}
+      </dialog>
     </section>
   );
 }
