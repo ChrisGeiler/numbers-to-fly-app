@@ -34,6 +34,9 @@ do $$ declare mail jsonb; begin
 end $$;
 update public.league_registrations set status='approved'
 where user_id=current_setting('league.notification_user')::uuid;
+-- Approval mail has its own integration test; keep this original-delivery test focused.
+delete from league_private.registration_notifications
+where registration_id=current_setting('league.notification_user')::uuid and kind='competitor_approved';
 do $$ begin
   if (select count(*) from league_private.registration_notifications
     where registration_id=current_setting('league.notification_user')::uuid) <> 1
