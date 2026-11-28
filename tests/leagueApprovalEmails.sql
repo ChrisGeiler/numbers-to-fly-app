@@ -26,7 +26,8 @@ do $$ declare mail jsonb; begin
   select payload into strict mail from league_private.registration_notifications
   where registration_id=current_setting('league.approval_user')::uuid and kind='competitor_approved';
   if mail->'to'<>'["confirmed-competitor@example.invalid"]'::jsonb
-    or mail->>'text' not like '%A$20 per track%'
+    or mail->>'text' not like '%discounted remote coaching to help build the next generation of Performance Flyers in Australia.%'
+    or mail->>'text' not like '%For $20 we''ll do a video call to go over your track and work out how to make improvements.%'
     or mail->>'text' like '%A$30%'
     or mail->>'text' not like '%https://numbers.flywithcruza.com/ozleague/#enter%'
     or mail->>'text' not like '%within the round dates%'
