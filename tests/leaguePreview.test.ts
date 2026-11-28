@@ -9,6 +9,30 @@ import {
 
 const reference = {name:"Runway",lat:-32.98,lon:151.02};
 const base = Date.parse("2026-11-01T00:00:00Z");
+test("only organiser can delete unapproved applicants; approved competitors stay protected and deleted applicants can register again", async () => {
+  const store = createPreviewStore();
+  const competitor = createLeaguePreviewClient(store, "competitor");
+  const organiser = createLeaguePreviewClient(store, "organiser");
+  const visitor = createLeaguePreviewClient(store, "visitor");
+  const applicant = {user_id:PREVIEW_USER_ID,public_name:"Delete test",region:"SQPC"};
+  assert.equal((await competitor.from("league_registrations").insert(applicant)).error,null);
+  assert.ok((await competitor.rpc("league_delete_applicant",{applicant_id:PREVIEW_USER_ID})).error);
+  assert.ok((await visitor.rpc("league_delete_applicant",{applicant_id:PREVIEW_USER_ID})).error);
+  assert.equal(store.registrations.length,1);
+  assert.equal((await organiser.rpc("league_delete_applicant",{applicant_id:PREVIEW_USER_ID})).error,null);
+  assert.equal(store.registrations.length,0);
+  assert.equal((await competitor.from("league_registrations").insert(applicant)).error,null);
+  await organiser.rpc("league_review_registration",{applicant_id:PREVIEW_USER_ID,decision:"approved"});
+  assert.ok((await organiser.rpc("league_delete_applicant",{applicant_id:PREVIEW_USER_ID})).error);
+  await organiser.rpc("league_review_registration",{applicant_id:PREVIEW_USER_ID,decision:"rejected"});
+  assert.equal((await organiser.rpc("league_delete_applicant",{applicant_id:PREVIEW_USER_ID})).error,null);
+  assert.equal(store.registrations.length,0);
+  await upload(store);
+  await organiser.rpc("league_review_registration",{applicant_id:PREVIEW_USER_ID,decision:"rejected"});
+  assert.ok((await organiser.rpc("league_delete_applicant",{applicant_id:PREVIEW_USER_ID})).error);
+  assert.equal(store.entries.length,1);
+  assert.equal(store.registrations.length,1);
+});
 test("registration accepts all state councils and does not guess a Queensland council", async () => {
   for (const council of stateCouncils) {
     const store=createPreviewStore(), client=createLeaguePreviewClient(store,"competitor");

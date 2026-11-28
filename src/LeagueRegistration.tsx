@@ -175,6 +175,22 @@ export default function LeagueRegistration({
       setBusy(false);
     }
   }
+  async function deleteApplicant(applicant: Registration) {
+    if (!window.confirm(`Delete the application for ${applicant.public_name} (${applicant.email})?\n\nThey can register again afterwards. Their sign-in account is kept. This application cannot be restored.`)) return;
+    setBusy(true);
+    setStatus("");
+    try {
+      const response = await client.rpc("league_delete_applicant", { applicant_id: applicant.user_id });
+      if (response.error) throw new Error(response.error.message);
+      setNotes(current => { const next = { ...current }; delete next[applicant.user_id]; return next; });
+      await refresh();
+      setStatus(`${applicant.public_name}’s application was deleted. They can register again.`);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Could not delete applicant.");
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <section className="league-section league-registration" id="registration">
       <div className="league-section-top">
@@ -261,6 +277,10 @@ export default function LeagueRegistration({
                         ? "Revoke entry access"
                         : "Decline registration"}
                     </button>
+                    {applicant.status !== "approved" && (
+                      <button className="league-delete-applicant" disabled={busy}
+                        onClick={() => void deleteApplicant(applicant)}>Delete applicant</button>
+                    )}
                   </div>
                 </article>
               ))}

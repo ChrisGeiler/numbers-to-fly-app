@@ -373,6 +373,16 @@ export function createLeaguePreviewClient(
       }
       if (!signedIn || !organiser)
         return fail("Choose the organiser preview for this action.");
+      if (name === "league_delete_applicant") {
+        const applicant = store.registrations.find(row => row.user_id === args.applicant_id);
+        if (!applicant || !["pending", "rejected"].includes(String(applicant.status)))
+          return fail("Only pending or declined applicants can be deleted. Refresh registrations");
+        if (store.entries.some(row => row.user_id === args.applicant_id))
+          return fail("This applicant has submitted tracks and cannot be deleted");
+        store.registrations = store.registrations.filter(row => row.user_id !== args.applicant_id);
+        await store.persist?.();
+        return ok();
+      }
       if (name === "league_review_registration") {
         const applicant = store.registrations.find(
           (row) => row.user_id === args.applicant_id,
