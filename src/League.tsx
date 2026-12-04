@@ -9,6 +9,9 @@ import LeagueRegistration from "./LeagueRegistration";
 import LeagueEntryEditor from "./LeagueEntryEditor";
 import LeagueScoreboard from "./LeagueScoreboard";
 import LeagueRoundFolders from "./LeagueRoundFolders";
+import LeagueRoundPicker from "./LeagueRoundPicker";
+import { defaultLeagueRound, leagueRoundPhase } from "./leagueRounds";
+import type { LeagueRound as Round } from "./leagueRounds";
 import { leagueCategories, categoryLabel } from "./leagueCategories";
 import { stateCouncils, councilFromLegacyRegion } from "./leagueCouncils";
 import LeagueAppPromo from "./LeagueAppPromo";
@@ -25,13 +28,6 @@ import type { LeagueReferencePoint } from "./leagueReference";
 const LeagueReferencePicker = lazy(() => import("./LeagueReferencePicker"));
 const LeagueReviewReference = lazy(() => import("./LeagueReviewReference"));
 
-type Round = {
-  id: string;
-  title: string;
-  opens_at: string;
-  closes_at: string;
-  published: boolean;
-};
 type Result = {
   competitor_key: string;
   public_name: string;
@@ -122,6 +118,8 @@ export default function League({
   const [rounds, setRounds] = useState<Round[]>([]);
   const [roundId, setRoundId] = useState("");
   const [results, setResults] = useState<LeagueScoreboardEntry[]>([]);
+  const [scoreboardLoading, setScoreboardLoading] = useState(false);
+  const [scoreboardError, setScoreboardError] = useState("");
   const [entries, setEntries] = useState<Entry[]>([]);
   const [editingEntry, setEditingEntry] = useState<string | null>(null);
   const [entryLimit, setEntryLimit] = useState(200);
@@ -267,8 +265,18 @@ export default function League({
   useEffect(() => {
     setEntryLimit(200);
     setResults([]);
+    setEntries([]);
   }, [roundId]);
   const round = rounds.find((r) => r.id === roundId);
+  function selectRound(id: string) {
+    if (id === roundId) return;
+    refreshId.current++;
+    setResults([]);
+    setEntries([]);
+    setScoreboardError("");
+    setScoreboardLoading(true);
+    setRoundId(id);
+  }
   const accepting =
     !!round?.published &&
     Date.now() >= Date.parse(round.opens_at) &&
@@ -330,11 +338,7 @@ export default function League({
         setRoundId((current) =>
           list.some((r) => r.id === current)
             ? current
-            : ((
-                list.find(
-                  (r) => r.published && Date.parse(r.closes_at) > Date.now(),
-                ) ?? list[0]
-              )?.id ?? ""),
+            : defaultLeagueRound(list),
         );
       });
     return () => {
@@ -347,19 +351,34 @@ export default function League({
     if (!roundId) {
       setResults([]);
       setEntries([]);
+      setScoreboardLoading(false);
+      setScoreboardError("");
       return;
     }
     const currentEpoch = epoch.current;
-    const { data, error } = await client.rpc("league_round_scoreboard", {
-      selected_round: roundId,
-    });
+    setScoreboardLoading(true);
+    setScoreboardError("");
+    let response;
+    try {
+      response = await client.rpc("league_round_scoreboard", { selected_round: roundId });
+    } catch {
+      if (currentEpoch === epoch.current && requestId === refreshId.current) {
+        setScoreboardLoading(false);
+        setScoreboardError("This round’s scoreboard could not load. Please refresh the scoreboard.");
+      }
+      return;
+    }
+    const { data, error } = response;
     if (currentEpoch !== epoch.current || requestId !== refreshId.current)
       return;
     if (error) {
+      setScoreboardLoading(false);
+      setScoreboardError("This round’s scoreboard could not load. Please refresh the scoreboard.");
       setStatus(error.message);
       return;
     }
     setResults((data ?? []) as LeagueScoreboardEntry[]);
+    setScoreboardLoading(false);
     if (session) {
       let query = client
         .from("league_entries")
@@ -745,27 +764,12 @@ export default function League({
             <h2>{round?.title ?? "The first round starts here."}</h2>
             <p>
               {round
-                ? `${date(round.opens_at)} — ${date(round.closes_at)} · ${accepting ? "Entries open" : round.published ? "Outside submission window" : "Draft · not open for entries"}`
+                ? `${date(round.opens_at)} — ${date(round.closes_at)} · ${accepting ? "Entries open" : leagueRoundPhase(round) === "past" ? "Past round · entries closed" : round.published ? "Entries open soon" : "Draft · not open for entries"}`
                 : "Monthly rounds. All state councils. Your next performance goal."}
             </p>
           </div>
           {rounds.length > 0 && (
-            <label className="league-round-picker">
-              Select round
-              <select
-                aria-label="Select round"
-                disabled={busy}
-                value={roundId}
-                onChange={(e) => setRoundId(e.target.value)}
-              >
-                {rounds.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.title}
-                    {!r.published ? " (draft)" : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <LeagueRoundPicker rounds={rounds} value={roundId} onChange={selectRound} disabled={busy} />
           )}
         </section>
         <section className="league-section" id="how" hidden={hideOrganiserSection("overview")}>
@@ -827,8 +831,14 @@ export default function League({
           <p className="league-caption">Choose the category that matches your suit and experience. The organiser verifies each entry before approval. Each category has its own rankings and a maximum of 300 round points.</p>
         </section>
         <section className="league-section" id="standings" hidden={hideOrganiserSection("standings")}>
+          {rounds.length > 0 && <div className="league-scoreboard-round-picker">
+            <LeagueRoundPicker rounds={rounds} value={roundId} onChange={selectRound} disabled={busy} label="Scoreboard round" />
+            <p className="league-caption">Choose a current or past round to view its approved results and replay flights.</p>
+          </div>}
           <LeagueScoreboard key={roundId} client={client} rows={results}
-            roundTitle={round?.title ?? "Select a round"} onRefresh={() => void refresh()} />
+            roundTitle={round?.title ?? "Select a round"} onRefresh={() => void refresh()}
+            isRefreshing={scoreboardLoading} scoreboardError={scoreboardError}
+            pastRound={!!round && leagueRoundPhase(round) === "past"} />
         </section>
         <div hidden={hideOrganiserSection("overview")}><LeagueAppPromo appAccess={appAccess} /></div>
         {session && (

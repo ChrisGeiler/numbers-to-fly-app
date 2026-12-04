@@ -346,6 +346,19 @@ button:disabled {
   margin-left: auto;
   font-size: 0.75rem;
 }
+.league-scoreboard-round-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px 24px;
+  padding: 20px;
+  margin-bottom: 24px;
+  border: 1px solid #dce0d2;
+  border-radius: 5px;
+  background: #edf0e3;
+}
+.league-scoreboard-round-picker .league-round-picker { flex: 1 1 250px; margin: 0; max-width: 100%; }
+.league-scoreboard-round-picker p { flex: 2 1 260px; margin: 0; }
 .league-round-picker select {
   min-width: 180px;
   background: transparent;

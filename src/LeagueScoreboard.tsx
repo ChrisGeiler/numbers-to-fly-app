@@ -9,8 +9,9 @@ const LeagueReplay = lazy(() => import("./LeagueTrackReplay"));
 const LeagueCompRunViewer = lazy(() => import("./LeagueCompRunViewer"));
 export type ReplayTrack = { id: string; public_name: string; discipline: LeagueTask; attempt: number; replay: LeagueReplayData };
 
-export default function LeagueScoreboard({ client, rows, roundTitle, onRefresh }: {
+export default function LeagueScoreboard({ client, rows, roundTitle, onRefresh, isRefreshing = false, scoreboardError = "", pastRound = false }: {
   client: typeof supabase; rows: LeagueScoreboardEntry[]; roundTitle: string; onRefresh: () => void;
+  isRefreshing?: boolean; scoreboardError?: string; pastRound?: boolean;
 }) {
   const [task, setTask] = useState<LeagueTask | "overall">("overall");
   const [category, setCategory] = useState<LeagueCategory>("open");
@@ -58,8 +59,8 @@ export default function LeagueScoreboard({ client, rows, roundTitle, onRefresh }
   }
   return <>
     <div className="league-section-top">
-      <div><p className="league-eyebrow">THE NATIONAL PICTURE</p><h2>Round scoreboard</h2><p>{roundTitle}</p></div>
-      <button className="league-secondary" onClick={onRefresh}>Refresh scoreboard ↻</button>
+      <div><p className="league-eyebrow">THE NATIONAL PICTURE</p><h2>Round scoreboard</h2><p>{roundTitle}{pastRound ? " · Past round" : ""}</p></div>
+      <button className="league-secondary" onClick={onRefresh} disabled={isRefreshing}>Refresh scoreboard ↻</button>
     </div>
     <div className="league-tabs league-category-tabs" role="tablist" aria-label="Competition category">
       {leagueCategories.map(value => <button key={value.value} role="tab" aria-selected={category === value.value}
@@ -79,7 +80,7 @@ export default function LeagueScoreboard({ client, rows, roundTitle, onRefresh }
         <button className="league-secondary" disabled={!selected.length} onClick={() => setSelected([])}>Clear selection</button>
       </div>
     </div>
-    {!categoryRows.length ? <div className="league-empty"><h3>A fresh scoreboard.</h3><p>Approved scores will appear here for this round.</p></div> :
+    {isRefreshing ? <p role="status">Loading scoreboard…</p> : scoreboardError ? <p className="league-notice" role="alert">{scoreboardError}</p> : !categoryRows.length ? <div className="league-empty"><h3>{pastRound ? "No approved results in this category." : "A fresh scoreboard."}</h3><p>{pastRound ? "No scores have been published for this category in this round." : "Approved scores will appear here for this round."}</p></div> :
       <div className="league-table-scroll" tabIndex={0} role="region" aria-label="Round scores, scroll horizontally for all attempts">
         <table className="league-scoreboard-table">
           <caption className="league-caption">Wind-corrected speed and distance · measured time · approved entries only</caption>

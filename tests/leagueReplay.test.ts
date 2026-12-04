@@ -6,9 +6,26 @@ import { rankLeagueScoreboard } from "../src/leagueScoreboardModel.ts";
 import type { LeagueScoreboardEntry } from "../src/leagueScoreboardModel.ts";
 import { buildLeagueCompRun, compRunWindow } from "../src/leagueCompRun.ts";
 import {competitionLaneGeometry} from "../src/competitionLaneFlight.ts";
+import { defaultLeagueRound, groupedLeagueRounds, leagueRoundPhase } from "../src/leagueRounds.ts";
 import {estimateLanePenalty} from "../src/competitionLaneMath.ts";
 import { getValidatedJumpTrack, parseFlySightCsv } from "../src/gpsAnalysis.ts";
 const base = Date.parse("2026-11-01T00:00:00Z");
+test("round history groups closed rounds without letting an upcoming round replace the current scoreboard", () => {
+  const round = (id:string,opens:string,closes:string,published=true) => ({id,title:id,opens_at:opens,closes_at:closes,published});
+  const past=round('November','2026-11-01T00:00:00Z','2026-12-01T00:00:00Z');
+  const current=round('December','2026-12-01T00:00:00Z','2027-01-01T00:00:00Z');
+  const future=round('January','2027-01-01T00:00:00Z','2027-02-01T00:00:00Z');
+  const draft=round('Draft','2027-02-01T00:00:00Z','2027-03-01T00:00:00Z',false);
+  const now=Date.parse('2026-12-04T00:00:00Z');
+  assert.deepEqual(groupedLeagueRounds([draft,future,current,past],now).map(group=>[group.label,group.rounds.map(r=>r.id)]),[
+    ['Current rounds',['December']],['Past rounds',['November']],['Upcoming rounds',['January']],['Draft rounds',['Draft']],
+  ]);
+  assert.equal(defaultLeagueRound([draft,future,current,past],now),'December');
+  assert.equal(defaultLeagueRound([future,past],now),'November');
+  assert.equal(defaultLeagueRound([],now),'');
+  assert.equal(leagueRoundPhase(current,Date.parse(current.closes_at)),'past');
+  assert.equal(leagueRoundPhase(current,Date.parse(current.opens_at)),'current');
+});
 function csv() {
   const rows = ["time,lat,lon,hMSL,velN,velE,velD,hAcc,vAcc,sAcc,numSV"];
   for(let i=0;i<520;i++) rows.push([new Date(base+i*200).toISOString(),-33+i*6/6371000*180/Math.PI,151+i*8/6371000*180/Math.PI/Math.cos(-33*Math.PI/180),3300-Math.max(0,i-25)*4,30,40,i<25?0:20,1,2,0.5,17].join(","));
