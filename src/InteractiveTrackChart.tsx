@@ -26,6 +26,8 @@ export default function InteractiveTrackChart({
   correctedHorizontalSpeedsMps,
   hideAirspeedWithoutWinds = false,
   competitionWindowTimes,
+  altitudeDomain,
+  altitudeTicks,
 }: {
   points: GpsTrackPoint[];
   playbackPosition?: number;
@@ -45,6 +47,8 @@ export default function InteractiveTrackChart({
   correctedHorizontalSpeedsMps?: number[];
   hideAirspeedWithoutWinds?: boolean;
   competitionWindowTimes?: {start:number;end:number};
+  altitudeDomain?: [number, number];
+  altitudeTicks?: number[];
 }) {
 const windsAvailable = winds.length > 0 || correctedHorizontalSpeedsMps !== undefined;
 const windAltitudes = winds.map((wind) => wind.altitudeM);
@@ -679,6 +683,9 @@ const diveAngleDeg =
             <YAxis
               yAxisId="altitude"
               stroke="#d1d5db"
+              domain={altitudeDomain}
+              ticks={altitudeTicks}
+              allowDataOverflow={altitudeDomain !== undefined}
               tickFormatter={(value) => String(Number(value).toFixed(0)) + " m"}
             />
 

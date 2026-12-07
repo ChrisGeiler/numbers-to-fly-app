@@ -1549,7 +1549,9 @@ const compareTrackColors = [
   "#ffffff",
   "#f97316",
 ];
-const compareGraphTopM = 3353;
+const compareGraphTopM = 3400;
+const compareGraphBottomM = 1100;
+const compareGraphAltitudeTicks = [1100, 1500, 2000, 2500, 3000, 3400];
 const MANUAL_EXIT_METADATA_PREFIX = "$VAR,NTF_MANUAL_EXIT_TIME,";
 const MANUAL_EXIT_METADATA_PATTERN =
   /(?:^|\r?\n)\$VAR,NTF_MANUAL_EXIT_TIME,([^\r\n]*)(?=\r?\n|$)/;
@@ -3713,10 +3715,21 @@ function TrackComparisonChart({
               return null;
             }
 
-            const jumpTrackPoints = validatedJump.jumpPoints.map((point) => ({
-              ...point,
-              altitudeM: point.altitudeM - track.dzElevationM,
-            }));
+            const jumpTrackPoints = validatedJump.jumpPoints
+              .map((point) => ({
+                ...point,
+                altitudeM: point.altitudeM - track.dzElevationM,
+              }))
+              .filter(
+                (point) =>
+                  Number.isFinite(point.altitudeM) &&
+                  point.altitudeM <= compareGraphTopM &&
+                  point.altitudeM >= compareGraphBottomM,
+              );
+
+            if (jumpTrackPoints.length < 2) {
+              return null;
+            }
 
             const scoringWindowResult = getScoringWindowResult(
               jumpTrackPoints,
@@ -3727,16 +3740,8 @@ function TrackComparisonChart({
               return null;
             }
 
-            const comparisonStartIndex = jumpTrackPoints.findIndex(
-              (point) => point.altitudeM <= compareGraphTopM,
-            );
-
-            if (comparisonStartIndex === -1) {
-              return null;
-            }
-
-            const firstIndex = comparisonStartIndex;
-            const lastIndex = scoringWindowResult.endIndex;
+            const firstIndex = 0;
+            const lastIndex = jumpTrackPoints.length - 1;
 
             return {
               id: track.id,
@@ -4085,16 +4090,6 @@ function TrackComparisonChart({
       : 2500;
   const windowTopM = 2500 + windowOffsetM;
   const windowBottomM = 1500 + windowOffsetM;
-  const comparisonTopM = Math.max(compareGraphTopM,
-    ...comparisonPoints.map(point => Math.ceil(point.altitudeM / 250) * 250));
-  const altitudeTicks = Array.from(
-    { length: Math.floor((comparisonTopM - windowBottomM) / 250) + 1 },
-    (_, index) => windowBottomM + index * 250
-  );
-
-  if (altitudeTicks.at(-1) !== comparisonTopM) {
-    altitudeTicks.push(comparisonTopM);
-  }
   const xAxisKey = useTimeAxis ? "relativeTimeSeconds" : "distanceFromEntryM";
   const fullXAxisDomain: [number, number] = useTimeAxis
     ? [minTime, maxTime]
@@ -4531,8 +4526,9 @@ function TrackComparisonChart({
                 <YAxis
                   dataKey="altitudeM"
                   type="number"
-                  domain={[windowBottomM, comparisonTopM]}
-                  ticks={altitudeTicks}
+                  domain={[compareGraphBottomM, compareGraphTopM]}
+                  ticks={compareGraphAltitudeTicks}
+                  allowDataOverflow
                   tickFormatter={(value) =>
                     String(Number(value).toFixed(0)) + " m"
                   }
@@ -4695,6 +4691,8 @@ function TrackComparisonChart({
                     showCompetitionContext
                     showScoreModeControl={false}
                     showViewControls={false}
+                    altitudeDomain={[compareGraphBottomM, compareGraphTopM]}
+                    altitudeTicks={compareGraphAltitudeTicks}
                   />
                 </div>
 
