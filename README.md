@@ -1,5 +1,19 @@
 # React + TypeScript + Vite
 
+## Access requests
+
+The sign-in screen sends visitor names and email addresses to Cruza at
+`flywithcruza@gmail.com`. The notification's Reply-To is the visitor's address.
+Cruza can approve the email manually in Manage access.
+
+Before releasing the frontend, set `RESEND_API_KEY` and
+`ACCESS_REQUEST_FROM_EMAIL` as Supabase Edge Function secrets. Use a
+sending-only Resend key and a sender on a verified domain. Deploy
+`request-access` to the same Supabase project used by the frontend with
+`supabase functions deploy request-access --project-ref <project-ref>`.
+The function accepts requests before sign-in and sends to a fixed recipient.
+Submit a request from the deployed sign-in page and confirm it arrives in Cruza's inbox.
+
 ## Saved reference points
 
 Signed-in users sync reference locations and points through the private
