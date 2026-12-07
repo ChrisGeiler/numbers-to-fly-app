@@ -59,6 +59,12 @@ import {
   trimTrackForAnalysis,
 } from "./gpsAnalysis";
 import type { GpsTrackPoint } from "./gpsAnalysis";
+import {
+  COMPARISON_GRAPH_ALTITUDE_TICKS,
+  COMPARISON_GRAPH_BOTTOM_M,
+  COMPARISON_GRAPH_TOP_M,
+  trimComparisonTrackForPlayback,
+} from "./comparisonTrack";
 import L from "leaflet";
 import LaneViewMap from "./LaneViewMap";
 import CompetitionReferenceControls from "./CompetitionReferenceControls";
@@ -1549,9 +1555,6 @@ const compareTrackColors = [
   "#ffffff",
   "#f97316",
 ];
-const compareGraphTopM = 3400;
-const compareGraphBottomM = 1100;
-const compareGraphAltitudeTicks = [1100, 1500, 2000, 2500, 3000, 3400];
 const MANUAL_EXIT_METADATA_PREFIX = "$VAR,NTF_MANUAL_EXIT_TIME,";
 const MANUAL_EXIT_METADATA_PATTERN =
   /(?:^|\r?\n)\$VAR,NTF_MANUAL_EXIT_TIME,([^\r\n]*)(?=\r?\n|$)/;
@@ -3715,17 +3718,13 @@ function TrackComparisonChart({
               return null;
             }
 
-            const jumpTrackPoints = validatedJump.jumpPoints
-              .map((point) => ({
+            const jumpTrackPoints = trimComparisonTrackForPlayback(
+              validatedJump.jumpPoints.map((point) => ({
                 ...point,
                 altitudeM: point.altitudeM - track.dzElevationM,
-              }))
-              .filter(
-                (point) =>
-                  Number.isFinite(point.altitudeM) &&
-                  point.altitudeM <= compareGraphTopM &&
-                  point.altitudeM >= compareGraphBottomM,
-              );
+              })),
+              windowOffsetM,
+            );
 
             if (jumpTrackPoints.length < 2) {
               return null;
@@ -4526,8 +4525,8 @@ function TrackComparisonChart({
                 <YAxis
                   dataKey="altitudeM"
                   type="number"
-                  domain={[compareGraphBottomM, compareGraphTopM]}
-                  ticks={compareGraphAltitudeTicks}
+                  domain={[COMPARISON_GRAPH_BOTTOM_M, COMPARISON_GRAPH_TOP_M]}
+                  ticks={COMPARISON_GRAPH_ALTITUDE_TICKS}
                   allowDataOverflow
                   tickFormatter={(value) =>
                     String(Number(value).toFixed(0)) + " m"
@@ -4691,8 +4690,8 @@ function TrackComparisonChart({
                     showCompetitionContext
                     showScoreModeControl={false}
                     showViewControls={false}
-                    altitudeDomain={[compareGraphBottomM, compareGraphTopM]}
-                    altitudeTicks={compareGraphAltitudeTicks}
+                    altitudeDomain={[COMPARISON_GRAPH_BOTTOM_M, COMPARISON_GRAPH_TOP_M]}
+                    altitudeTicks={COMPARISON_GRAPH_ALTITUDE_TICKS}
                   />
                 </div>
 

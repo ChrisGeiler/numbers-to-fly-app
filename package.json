@@ -7,6 +7,7 @@
     "test:league": "node --experimental-strip-types --test tests/leagueScoring.test.ts tests/leaguePreview.test.ts tests/leagueUploadScore.test.ts tests/leagueWeather.test.ts tests/leagueReplay.test.ts",
     "test:wind-forecast": "node --experimental-strip-types --test tests/windForecast.test.ts",
     "test:reference-points": "node --experimental-strip-types --test tests/referencePoints.test.ts",
+    "test:comparison": "node --experimental-strip-types --test tests/comparisonTrack.test.ts",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
