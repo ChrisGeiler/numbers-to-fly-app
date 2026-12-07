@@ -3727,15 +3727,16 @@ function TrackComparisonChart({
               return null;
             }
 
-            const aircraftExitIndex = parsedPoints.indexOf(
-              validatedJump.aircraftExitPoint ?? validatedJump.exitPoint!,
+            const comparisonStartIndex = jumpTrackPoints.findIndex(
+              (point) => point.altitudeM <= compareGraphTopM,
             );
-            const scoringExitIndex = parsedPoints.indexOf(validatedJump.jumpPoints[0]);
-            const prefixPoints = parsedPoints
-              .slice(Math.max(0, aircraftExitIndex), scoringExitIndex)
-              .map(point => ({ ...point, altitudeM: point.altitudeM - track.dzElevationM }));
-            const firstIndex = 0;
-            const lastIndex = scoringWindowResult.endIndex + prefixPoints.length;
+
+            if (comparisonStartIndex === -1) {
+              return null;
+            }
+
+            const firstIndex = comparisonStartIndex;
+            const lastIndex = scoringWindowResult.endIndex;
 
             return {
               id: track.id,
@@ -3745,12 +3746,8 @@ function TrackComparisonChart({
               taskType: track.taskType,
               dzElevationM: track.dzElevationM,
               exitPoint: validatedJump.exitPoint,
-              jumpTrackPoints: [...prefixPoints, ...jumpTrackPoints],
-              scoringWindowResult: {
-                ...scoringWindowResult,
-                startIndex: scoringWindowResult.startIndex + prefixPoints.length,
-                endIndex: scoringWindowResult.endIndex + prefixPoints.length,
-              },
+              jumpTrackPoints,
+              scoringWindowResult,
               firstIndex,
               lastIndex,
             };
