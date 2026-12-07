@@ -7,7 +7,11 @@ import {
 } from "../src/comparisonTrack.ts";
 import type { GpsTrackPoint } from "../src/gpsAnalysis.ts";
 
-function point(altitudeM: number, index: number): GpsTrackPoint {
+function point(
+  altitudeM: number,
+  index: number,
+  verticalSpeedMps = 10,
+): GpsTrackPoint {
   return {
     time: new Date(index * 200).toISOString(),
     timestampMs: index * 200,
@@ -17,7 +21,7 @@ function point(altitudeM: number, index: number): GpsTrackPoint {
     velEMps: 30,
     altitudeM,
     horizontalSpeedMps: 36,
-    verticalSpeedMps: 10,
+    verticalSpeedMps,
     totalSpeedMps: 38,
     glideRatio: 3.6,
   };
@@ -66,4 +70,24 @@ test("a normal descending comparison track keeps its first high sample", () => {
   );
 
   assert.deepEqual(trimmed.map((sample) => sample.altitudeM), altitudes);
+});
+
+test("comparison playback starts at sustained descent after a long level jump run", () => {
+  const jumpRun = Array.from({ length: 60 }, (_, index) =>
+    point(3350 - index * 0.1, index, 0.5));
+  const exitIndex = jumpRun.length;
+  const descent = Array.from({ length: 190 }, (_, descentIndex) =>
+    point(
+      3344 - descentIndex * 12,
+      exitIndex + descentIndex,
+      descentIndex === 0 ? 3 : 12,
+    ));
+  const trimmed = trimComparisonTrackForPlayback(
+    [...jumpRun, ...descent],
+    0,
+  );
+
+  assert.equal(trimmed[0].timestampMs, exitIndex * 200);
+  assert.equal(trimmed[0].altitudeM, 3344);
+  assert.equal(trimmed.some((sample) => sample.verticalSpeedMps === 0.5), false);
 });
