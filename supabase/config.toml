@@ -1,0 +1,2 @@
+[functions.request-access]
+verify_jwt = false
