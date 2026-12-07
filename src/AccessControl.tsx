@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "./supabase";
+import { AccessRequest } from "./AccessRequest";
 import "./AccessControl.css";
 
 type AccessRole = "owner" | "user";
@@ -771,7 +772,7 @@ export default function AccessControl({ children }: AccessControlProps) {
               to this app.
             </p>
             <p className="access-muted">
-              Ask the owner to add this email, then try again.
+              You can request access from the app owner.
             </p>
             <button
               type="button"
@@ -809,6 +810,10 @@ export default function AccessControl({ children }: AccessControlProps) {
             )}
           </>
         )}
+
+          {(accessState === "signed-out" || accessState === "denied") && (
+            <AccessRequest initialEmail={session?.user.email ?? email} />
+          )}
 
           {authStatus && (
             <p className="access-status" aria-live="polite">
