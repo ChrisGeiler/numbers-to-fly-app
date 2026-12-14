@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { supabase } from "./supabase";
+import { COMPETITION_MAX_EXIT_ALTITUDE_M } from "./gpsAnalysis";
 import type { GpsTrackPoint } from "./gpsAnalysis";
 import type { LeagueCompRun } from "./leagueCompRun";
 import { compRunWindow } from "./leagueCompRun";
@@ -59,6 +60,8 @@ export default function LeagueCompRunViewer({client, entry, onClose}: {
       <InteractiveTrackChart points={points} recordedTimes={run.points.map(point=>point.seconds)} windowOffsetM={0}
         winds={[]} correctedHorizontalSpeedsMps={run.correctedAvailable?run.points.map(point=>point.airspeedMps!):undefined}
         graphView="comp" onGraphViewChange={()=>{}} scoreMode={mode} onScoreModeChange={setMode}
+        altitudeDomain={[0, COMPETITION_MAX_EXIT_ALTITUDE_M]}
+        altitudeTicks={[0, 1000, 1500, 2000, 2500, COMPETITION_MAX_EXIT_ALTITUDE_M]}
         showViewControls={false} showScoreModeControl hideAirspeedWithoutWinds competitionWindowTimes={compRunWindow(run)} />
     </>}
   </dialog>;

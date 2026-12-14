@@ -8,9 +8,12 @@ import type {LanePenaltyEstimate} from "./competitionLaneMath.ts";
 import { validLeagueReference } from "./leagueReference.ts";
 import type { LeagueReferencePoint } from "./leagueReference.ts";
 
+const GRAPH_RANGE_VERSION = 2;
+const GRAPH_START_DESCENT_MPS = 10 / 3.6;
+
 export type LeagueCompRun = {
   version: 1;
-  graphRangeVersion?: 1;
+  graphRangeVersion?: 1 | 2;
   exitAltitudeM: number;
   adjustedExit: boolean;
   correctedAvailable: boolean;
@@ -25,7 +28,7 @@ export function hasCurrentCompRunGraph(
   run: LeagueCompRun | null | undefined,
   hasReference: boolean,
 ) {
-  return run?.graphRangeVersion === 1 &&
+  return run?.graphRangeVersion === GRAPH_RANGE_VERSION &&
     (!hasReference || run.map?.lane?.version === 1);
 }
 
@@ -67,6 +70,25 @@ function hasContinuousRunSamples(track: GpsTrackPoint[]) {
   });
 }
 
+function getLeagueGraphPoints(flight: GpsTrackPoint[], ceilingM: number) {
+  const startIndex = flight.findIndex((point) =>
+    point.altitudeM <= ceilingM && point.verticalSpeedMps > GRAPH_START_DESCENT_MPS,
+  );
+  if (startIndex === -1) return [];
+
+  const track = flight.slice(startIndex);
+  const before = flight[startIndex - 1];
+  const first = track[0];
+  if (before?.altitudeM > ceilingM && first.altitudeM < ceilingM &&
+    hasContinuousRunSamples([before, first])) {
+    const crossing = interpolateRunPoint(before, first, ceilingM);
+    if (crossing.verticalSpeedMps > GRAPH_START_DESCENT_MPS) track.unshift(crossing);
+  }
+
+  if (track.length > 10000 || !hasContinuousRunSamples(track)) return [];
+  return track.filter((point) => point.altitudeM <= ceilingM);
+}
+
 // Relative time/AGL metrics; optional approved-location map is clipped to this run.
 // Never expose absolute timestamps, originals, account details or weather payloads.
 export function buildLeagueCompRun(csv: string, ground: number, winds: LeagueWindSnapshot, reference?: LeagueReferencePoint | null): LeagueCompRun {
@@ -89,16 +111,10 @@ export function buildLeagueCompRun(csv: string, ground: number, winds: LeagueWin
   const effectiveExitIndex = all.indexOf(track[0]);
   const flight = [...all.slice(aircraftExitIndex, effectiveExitIndex), ...clipped];
   const graphTop = ground + COMPETITION_MAX_EXIT_ALTITUDE_M;
-  const crossing = flight.findIndex((point, index) =>
-    index > 0 && flight[index - 1].altitudeM > graphTop && point.altitudeM <= graphTop,
-  );
-  const graphTrack = flight[0].altitudeM <= graphTop || crossing === -1
-    ? flight
-    : flight[crossing].altitudeM === graphTop
-      ? flight.slice(crossing)
-      : [interpolateRunPoint(flight[crossing - 1], flight[crossing], graphTop), ...flight.slice(crossing)];
-  const graphPoints = graphTrack.length <= 10000 && hasContinuousRunSamples(graphTrack)
-    ? graphTrack : clipped;
+  const graphTrack = getLeagueGraphPoints(flight, graphTop);
+  const graphPoints = graphTrack.length >= 2 ? graphTrack : getLeagueGraphPoints(clipped, graphTop);
+  if (graphPoints.length < 2)
+    throw new Error("The comp run needs recorded descent over 10 km/h at or below 3,353 m AGL.");
   const origin = graphPoints[0].timestampMs!;
   const points = graphPoints.map((point) => {
     let airspeedMps:number|null=null;
@@ -132,7 +148,7 @@ export function buildLeagueCompRun(csv: string, ground: number, winds: LeagueWin
       if (!Number.isFinite(point.lat) || !Number.isFinite(point.lon) || Math.abs(point.lat)>90 || Math.abs(point.lon)>180) throw new Error("Invalid flight coordinates.");
       return {lat:point.lat,lon:point.lon,altitudeM:point.altitudeM-ground};
     })} : undefined;
-  return {version:1,graphRangeVersion:1,exitAltitudeM:clipped[0].altitudeM-ground,
+  return {version:1,graphRangeVersion:GRAPH_RANGE_VERSION,exitAltitudeM:clipped[0].altitudeM-ground,
     ...(map ? {map} : {}),
     adjustedExit:validated.isValidJump && validated.exitPoint!==validated.aircraftExitPoint,
     correctedAvailable:points.every(point=>point.airspeedMps!==null),points};

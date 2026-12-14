@@ -34,10 +34,12 @@ function csv(exitAltitudeM = 3300) {
 const winds = { model: LEAGUE_WIND_MODEL, fetched_at: new Date(base).toISOString(),
   hours: [base,base+3600000].map(time => ({time,levels:[0,5000].map(height => ({height,north:10,east:-5}))})) };
 
-test("full comp run shares analyser exit detection, interpolates 1450 AGL and publishes no GPS/time identity",()=>{
+test("full comp run gates a lower exit by descent speed, ends at 1450 AGL and publishes no GPS/time identity",()=>{
   const run=buildLeagueCompRun(csv(),100,winds);
   const expected=getValidatedJumpTrack(parseFlySightCsv(csv()),100);
-  assert.equal(run.points[0].altitudeM,expected.exitPoint!.altitudeM-100);
+  const firstDescendingPoint = expected.jumpPoints.find((point) => point.verticalSpeedMps > 10 / 3.6)!;
+  assert.equal(run.points[0].altitudeM,firstDescendingPoint.altitudeM-100);
+  assert.ok(run.points[0].verticalSpeedMps > 10 / 3.6);
   assert.equal(run.points[0].seconds,0);
   assert.ok(run.points[0].altitudeM>2500);
   assert.equal(run.points.at(-1)!.altitudeM,1450);
@@ -65,12 +67,41 @@ test("league flight graph begins at the recorded 3353 m AGL crossing", () => {
   assert.equal(run.points[0].altitudeM, 3353);
   assert.equal(run.points[0].seconds, 0);
   assert.ok(run.points[1].seconds > 0 && run.points[1].seconds < 0.2);
-  assert.equal(run.graphRangeVersion, 1);
+  assert.equal(run.graphRangeVersion, 2);
+  assert.ok(run.points.every((point) => point.altitudeM <= 3353));
   assert.equal(run.map!.points[0].altitudeM, run.exitAltitudeM);
   const window = compRunWindow(run)!;
   assert.ok(window.start > 40);
   const score = scoreLeagueWindow(leagueWindow(source, 100), winds);
   assert.ok(Math.abs(window.end - window.start - score.time_s) < 0.000001);
+});
+
+test("league graph waits below the ceiling until downward speed exceeds 10 km/h", () => {
+  const rows = ["time,lat,lon,hMSL,velN,velE,velD,hAcc,vAcc,sAcc,numSV"];
+  let altitudeM = 3610;
+  function add(count: number, downwardMps: number) {
+    for (let i = 0; i < count; i++) {
+      altitudeM -= downwardMps * 0.2;
+      const index = rows.length - 1;
+      rows.push([new Date(base + index * 200).toISOString(), -33 + index * 0.00005,
+        151, altitudeM, 30, 40, downwardMps, 1, 2, 0.5, 17].join(","));
+    }
+  }
+  add(30, 0);
+  add(36, 20);
+  add(60, 2);
+  add(3, -4);
+  add(8, 10 / 3.6);
+  assert.ok(altitudeM < 3453);
+  const firstGraphAltitude = altitudeM - 3 * 0.2 - 100;
+  add(5, 3);
+  add(515, 20);
+
+  const run = buildLeagueCompRun(rows.join("\n"), 100, winds);
+  assert.equal(run.points[0].seconds, 0);
+  assert.equal(run.points[0].altitudeM, firstGraphAltitude);
+  assert.equal(run.points[0].verticalSpeedMps, 3);
+  assert.ok(compRunWindow(run));
 });
 
 test("wind-corrected replay finishes at exactly the published displacement and elapsed time", () => {
