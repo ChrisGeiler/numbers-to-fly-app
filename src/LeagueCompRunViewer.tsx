@@ -50,7 +50,7 @@ export default function LeagueCompRunViewer({client, entry, onClose}: {
     {!run && !error && <p role="status">Loading comp run…</p>}
     {error && <p role="alert">{error}</p>}
     {run && <>
-      <p>{run.adjustedExit?"Corrected competition exit":"Detected exit"}: {run.exitAltitudeM.toFixed(0)} m AGL → 1,450 m AGL.</p>
+      <p>Flight graph: {Math.round(run.points[0].altitudeM).toLocaleString()} m AGL → 1,450 m AGL.</p>
       {!run.correctedAvailable && <p>Saved winds do not cover the entire comp run. Showing raw flight data; the approved score is unchanged.</p>}
       {run.map ? <section aria-label="Flight location">
         <h3>Flight towards {run.map.reference.name}</h3>

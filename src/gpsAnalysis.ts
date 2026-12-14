@@ -20,7 +20,7 @@ export const GPS_SAMPLE_PERIOD_SECONDS = 0.2;
 
 const EXIT_VERTICAL_SPEED_TRIGGER_KMH = 9;
 const EXIT_CONFIRMATION_ALTITUDE_LOSS_M = 50;
-const COMPETITION_MAX_EXIT_ALTITUDE_M = 3353;
+export const COMPETITION_MAX_EXIT_ALTITUDE_M = 3353;
 const COMPETITION_WINDOW_TOP_M = 2500;
 const FLARE_GLIDE_RATIO_TRIGGER = 3;
 const FLARE_TRIGGER_DEADLINE_M = 2300;
@@ -1022,6 +1022,27 @@ export function getValidatedJumpTrack(
     exitPoint: points[effectiveExitIndex],
     aircraftExitPoint: points[aircraftExitIndex],
     jumpPoints: points.slice(effectiveExitIndex),
+  };
+}
+
+export function getValidatedJumpTrackWithManualExit(
+  points: GpsTrackPoint[],
+  dzElevationM: number,
+  manualExitTimestampMs: number | null,
+) {
+  const automaticTrack = getValidatedJumpTrack(points, dzElevationM);
+  if (manualExitTimestampMs === null) return automaticTrack;
+
+  const manualExitIndex = points.findIndex(
+    (point) => point.timestampMs === manualExitTimestampMs,
+  );
+  if (manualExitIndex === -1) return automaticTrack;
+
+  return {
+    ...automaticTrack,
+    isValidJump: true,
+    exitPoint: points[manualExitIndex],
+    jumpPoints: points.slice(manualExitIndex),
   };
 }
 

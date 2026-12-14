@@ -50,7 +50,7 @@ import {
   getScoringWindowResult,
   getTop100mFlareResult,
   getTrackDistanceM,
-  getValidatedJumpTrack,
+  getValidatedJumpTrackWithManualExit,
   getWindowTrackPoints,
   GPS_SAMPLE_PERIOD_SECONDS,
   metresPerSecondToKmh,
@@ -63,7 +63,7 @@ import {
   COMPARISON_GRAPH_ALTITUDE_TICKS,
   COMPARISON_GRAPH_BOTTOM_M,
   COMPARISON_GRAPH_TOP_M,
-  trimComparisonTrackForPlayback,
+  getComparisonTrackPoints,
 } from "./comparisonTrack";
 import L from "leaflet";
 import LaneViewMap from "./LaneViewMap";
@@ -1602,33 +1602,6 @@ function storeManualExitMetadata(
     new Date(timestampMs).toISOString() +
     newline
   );
-}
-
-function getValidatedJumpTrackWithManualExit(
-  points: GpsTrackPoint[],
-  dzElevationM: number,
-  manualExitTimestampMs: number | null,
-) {
-  const automaticTrack = getValidatedJumpTrack(points, dzElevationM);
-
-  if (manualExitTimestampMs === null) {
-    return automaticTrack;
-  }
-
-  const manualExitIndex = points.findIndex(
-    (point) => point.timestampMs === manualExitTimestampMs,
-  );
-
-  if (manualExitIndex === -1) {
-    return automaticTrack;
-  }
-
-  return {
-    ...automaticTrack,
-    isValidJump: true,
-    exitPoint: points[manualExitIndex],
-    jumpPoints: points.slice(manualExitIndex),
-  };
 }
 
 function formatLogbookTrackType(taskType: LogbookTrackType | null): string {
@@ -3718,12 +3691,9 @@ function TrackComparisonChart({
               return null;
             }
 
-            const jumpTrackPoints = trimComparisonTrackForPlayback(
-              validatedJump.jumpPoints.map((point) => ({
-                ...point,
-                altitudeM: point.altitudeM - track.dzElevationM,
-              })),
-              windowOffsetM,
+            const jumpTrackPoints = getComparisonTrackPoints(
+              validatedJump.jumpPoints,
+              track.dzElevationM,
             );
 
             if (jumpTrackPoints.length < 2) {
@@ -5520,6 +5490,7 @@ function pinBestLogbookJumps(jumps: SavedJump[]): SavedJump[] {
     };
 
     let error;
+    let usedLegacySave = false;
 
     if (editingSavedJumpId) {
       const updateResult = await supabase
@@ -5546,25 +5517,26 @@ function pinBestLogbookJumps(jumps: SavedJump[]): SavedJump[] {
             .eq("id", editingSavedJumpId)
         : await supabase.from("jumps").insert(legacyJumpPayload);
       error = legacyResult.error;
-
-      if (!error) {
-        setSaveJumpStatus(
-          editingSavedJumpId
-            ? "Jump updated, but task type was not stored. Add the task_type column to enable task filtering."
-            : "Jump saved, but task type was not stored. Add the task_type column to enable task filtering."
-        );
-        setTrackInfoEditJumpId(null);
-        void loadSavedJumps();
-        setSaveJumpBusy(false);
-        return;
-      }
+      usedLegacySave = !error;
     }
 
     if (error) {
       setSaveJumpStatus(`Could not save jump: ${error.message}`);
     } else {
+      if (editingSavedJumpId) {
+        const optionId = "saved-" + editingSavedJumpId;
+        setCompareOptions((options) => options.map((option) =>
+          option.id === optionId ? {
+            ...option,
+            rawCsv: jumpPayload.raw_csv,
+            dzElevationM: jumpPayload.dz_elevation_m,
+          } : option,
+        ));
+      }
       setSaveJumpStatus(
-        editingSavedJumpId
+        usedLegacySave
+          ? `Jump ${editingSavedJumpId ? "updated" : "saved"}, but task type was not stored. Add the task_type column to enable task filtering.`
+          : editingSavedJumpId
           ? `Jump updated as ${formatLogbookTrackType(taskType)}.`
           : `Jump saved as ${formatLogbookTrackType(taskType)}.`
       );

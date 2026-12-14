@@ -1,4 +1,4 @@
-import { getDetectedJumpTrack, getValidatedJumpTrack, parseFlySightCsv } from "./gpsAnalysis.ts";
+import { COMPETITION_MAX_EXIT_ALTITUDE_M, getDetectedJumpTrack, getValidatedJumpTrack, parseFlySightCsv } from "./gpsAnalysis.ts";
 import type { GpsTrackPoint } from "./gpsAnalysis.ts";
 import { leagueWindAtPoint } from "./leagueScoring.ts";
 import type { LeagueWindSnapshot } from "./leagueScoring.ts";
@@ -10,6 +10,7 @@ import type { LeagueReferencePoint } from "./leagueReference.ts";
 
 export type LeagueCompRun = {
   version: 1;
+  graphRangeVersion?: 1;
   exitAltitudeM: number;
   adjustedExit: boolean;
   correctedAvailable: boolean;
@@ -19,6 +20,14 @@ export type LeagueCompRun = {
       winds:{altitudeM:number;speedKt:string;directionFromDeg:string}[]}; };
   points: {seconds: number; altitudeM: number; horizontalSpeedMps: number; verticalSpeedMps: number; airspeedMps: number | null}[];
 };
+
+export function hasCurrentCompRunGraph(
+  run: LeagueCompRun | null | undefined,
+  hasReference: boolean,
+) {
+  return run?.graphRangeVersion === 1 &&
+    (!hasReference || run.map?.lane?.version === 1);
+}
 
 export function compRunWindow(run: LeagueCompRun) {
   const crossing=(altitude:number, after:number)=>{
@@ -34,35 +43,67 @@ export function compRunWindow(run: LeagueCompRun) {
   return start===null || end===null?undefined:{start,end};
 }
 
+function interpolateRunPoint(a: GpsTrackPoint, b: GpsTrackPoint, altitudeM: number): GpsTrackPoint {
+  const fraction = (a.altitudeM - altitudeM) / (a.altitudeM - b.altitudeM);
+  const lerp = (x: number, y: number) => x + (y - x) * fraction;
+  return {
+    ...a, altitudeM,
+    timestampMs: a.timestampMs === null || b.timestampMs === null
+      ? null : lerp(a.timestampMs, b.timestampMs),
+    lat: lerp(a.lat, b.lat), lon: lerp(a.lon, b.lon),
+    velNMps: lerp(a.velNMps, b.velNMps), velEMps: lerp(a.velEMps, b.velEMps),
+    horizontalSpeedMps: lerp(a.horizontalSpeedMps, b.horizontalSpeedMps),
+    verticalSpeedMps: lerp(a.verticalSpeedMps, b.verticalSpeedMps),
+  };
+}
+
+function hasContinuousRunSamples(track: GpsTrackPoint[]) {
+  return track.every((point, index) => {
+    const previousTime = track[index - 1]?.timestampMs;
+    return point.timestampMs !== null && Number.isFinite(point.timestampMs) &&
+      (index === 0 || (previousTime != null && point.timestampMs > previousTime &&
+        point.timestampMs - previousTime <= 2000)) &&
+      [point.altitudeM, point.horizontalSpeedMps, point.verticalSpeedMps].every(Number.isFinite);
+  });
+}
+
 // Relative time/AGL metrics; optional approved-location map is clipped to this run.
 // Never expose absolute timestamps, originals, account details or weather payloads.
 export function buildLeagueCompRun(csv: string, ground: number, winds: LeagueWindSnapshot, reference?: LeagueReferencePoint | null): LeagueCompRun {
   if (!Number.isFinite(ground)) throw new Error("Invalid DZ elevation.");
   const all = parseFlySightCsv(csv);
   const validated = getValidatedJumpTrack(all, ground);
-  const detected = getDetectedJumpTrack(all);
-  const track = validated.isValidJump ? validated.jumpPoints : detected.jumpPoints;
+  const track = validated.isValidJump ? validated.jumpPoints : getDetectedJumpTrack(all).jumpPoints;
   if (track.length < 2 || track[0].timestampMs === null) throw new Error("A valid exit could not be detected.");
   const end = track.findIndex((point,index) => index > 0 && point.altitudeM-ground <= 1450 && track[index-1].altitudeM-ground > 1450);
   if (end < 1) throw new Error("This original track does not reach 1,450 m AGL after exit.");
-  const a=track[end-1], b=track[end];
-  const fraction=(a.altitudeM-ground-1450)/(a.altitudeM-b.altitudeM);
-  const lerp=(x:number,y:number)=>x+(y-x)*fraction;
-  const boundary: GpsTrackPoint={...a,altitudeM:ground+1450,
-    timestampMs:lerp(a.timestampMs!,b.timestampMs!),lat:lerp(a.lat,b.lat),lon:lerp(a.lon,b.lon),
-    velNMps:lerp(a.velNMps,b.velNMps),velEMps:lerp(a.velEMps,b.velEMps),
-    horizontalSpeedMps:lerp(a.horizontalSpeedMps,b.horizontalSpeedMps),verticalSpeedMps:lerp(a.verticalSpeedMps,b.verticalSpeedMps)};
+  const boundary = interpolateRunPoint(track[end - 1], track[end], ground + 1450);
   const clipped=[...track.slice(0,end),boundary];
   if (clipped.length>10000) throw new Error("Comp run contains too many GPS samples.");
-  const origin=clipped[0].timestampMs!;
-  const points=clipped.map((point,index)=>{
-    if (point.timestampMs===null || !Number.isFinite(point.timestampMs) ||
-      (index && (point.timestampMs<=clipped[index-1].timestampMs! || point.timestampMs-clipped[index-1].timestampMs!>2000)) ||
-      ![point.altitudeM,point.horizontalSpeedMps,point.verticalSpeedMps].every(Number.isFinite))
-      throw new Error("Comp run contains missing timestamps, invalid samples or GPS gaps.");
+  if (!hasContinuousRunSamples(clipped))
+    throw new Error("Comp run contains missing timestamps, invalid samples or GPS gaps.");
+
+  // The graph can include flight before the effective scoring exit. The map
+  // and lane use the same effective-exit slice as the individual analyser.
+  const aircraftExitIndex = all.indexOf(validated.aircraftExitPoint ?? track[0]);
+  const effectiveExitIndex = all.indexOf(track[0]);
+  const flight = [...all.slice(aircraftExitIndex, effectiveExitIndex), ...clipped];
+  const graphTop = ground + COMPETITION_MAX_EXIT_ALTITUDE_M;
+  const crossing = flight.findIndex((point, index) =>
+    index > 0 && flight[index - 1].altitudeM > graphTop && point.altitudeM <= graphTop,
+  );
+  const graphTrack = flight[0].altitudeM <= graphTop || crossing === -1
+    ? flight
+    : flight[crossing].altitudeM === graphTop
+      ? flight.slice(crossing)
+      : [interpolateRunPoint(flight[crossing - 1], flight[crossing], graphTop), ...flight.slice(crossing)];
+  const graphPoints = graphTrack.length <= 10000 && hasContinuousRunSamples(graphTrack)
+    ? graphTrack : clipped;
+  const origin = graphPoints[0].timestampMs!;
+  const points = graphPoints.map((point) => {
     let airspeedMps:number|null=null;
     try {const wind=leagueWindAtPoint(point,winds); airspeedMps=Math.hypot(point.velNMps-wind.north,point.velEMps-wind.east);} catch { /* No extrapolated or zero-wind correction. */ }
-    return {seconds:(point.timestampMs-origin)/1000,altitudeM:point.altitudeM-ground,
+    return {seconds:(point.timestampMs!-origin)/1000,altitudeM:point.altitudeM-ground,
       horizontalSpeedMps:point.horizontalSpeedMps,verticalSpeedMps:point.verticalSpeedMps,airspeedMps};
   });
   const agl=clipped.map(point=>({...point,altitudeM:point.altitudeM-ground}));
@@ -91,7 +132,7 @@ export function buildLeagueCompRun(csv: string, ground: number, winds: LeagueWin
       if (!Number.isFinite(point.lat) || !Number.isFinite(point.lon) || Math.abs(point.lat)>90 || Math.abs(point.lon)>180) throw new Error("Invalid flight coordinates.");
       return {lat:point.lat,lon:point.lon,altitudeM:point.altitudeM-ground};
     })} : undefined;
-  return {version:1,exitAltitudeM:points[0].altitudeM,
+  return {version:1,graphRangeVersion:1,exitAltitudeM:clipped[0].altitudeM-ground,
     ...(map ? {map} : {}),
     adjustedExit:validated.isValidJump && validated.exitPoint!==validated.aircraftExitPoint,
     correctedAvailable:points.every(point=>point.airspeedMps!==null),points};

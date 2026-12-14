@@ -26,9 +26,9 @@ test("round history groups closed rounds without letting an upcoming round repla
   assert.equal(leagueRoundPhase(current,Date.parse(current.closes_at)),'past');
   assert.equal(leagueRoundPhase(current,Date.parse(current.opens_at)),'current');
 });
-function csv() {
+function csv(exitAltitudeM = 3300) {
   const rows = ["time,lat,lon,hMSL,velN,velE,velD,hAcc,vAcc,sAcc,numSV"];
-  for(let i=0;i<520;i++) rows.push([new Date(base+i*200).toISOString(),-33+i*6/6371000*180/Math.PI,151+i*8/6371000*180/Math.PI/Math.cos(-33*Math.PI/180),3300-Math.max(0,i-25)*4,30,40,i<25?0:20,1,2,0.5,17].join(","));
+  for(let i=0;i<620;i++) rows.push([new Date(base+i*200).toISOString(),-33+i*6/6371000*180/Math.PI,151+i*8/6371000*180/Math.PI/Math.cos(-33*Math.PI/180),exitAltitudeM-Math.max(0,i-25)*4,30,40,i<25?0:20,1,2,0.5,17].join(","));
   return rows.join("\n");
 }
 const winds = { model: LEAGUE_WIND_MODEL, fetched_at: new Date(base).toISOString(),
@@ -56,6 +56,21 @@ test("full comp run shares analyser exit detection, interpolates 1450 AGL and pu
   assert.ok(raw.points.every(point=>point.airspeedMps===null));
   const incomplete=csv().split("\n").slice(0,420).join("\n");
   assert.throws(()=>buildLeagueCompRun(incomplete,100,winds),/1,450/);
+});
+
+test("league flight graph begins at the recorded 3353 m AGL crossing", () => {
+  const source = csv(3702);
+  const ref = { name: "Finish", lat: -32.97, lon: 151.03 };
+  const run = buildLeagueCompRun(source, 100, winds, ref);
+  assert.equal(run.points[0].altitudeM, 3353);
+  assert.equal(run.points[0].seconds, 0);
+  assert.ok(run.points[1].seconds > 0 && run.points[1].seconds < 0.2);
+  assert.equal(run.graphRangeVersion, 1);
+  assert.equal(run.map!.points[0].altitudeM, run.exitAltitudeM);
+  const window = compRunWindow(run)!;
+  assert.ok(window.start > 40);
+  const score = scoreLeagueWindow(leagueWindow(source, 100), winds);
+  assert.ok(Math.abs(window.end - window.start - score.time_s) < 0.000001);
 });
 
 test("wind-corrected replay finishes at exactly the published displacement and elapsed time", () => {

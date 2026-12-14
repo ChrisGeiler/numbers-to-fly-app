@@ -5,7 +5,8 @@ import { measureLeagueUploadWindow } from "./leagueUploadScore.ts";
 import { buildLeagueReplay } from "./leagueReplay.ts";
 import { validLeagueReference } from "./leagueReference.ts";
 import type { LeagueReferencePoint } from "./leagueReference.ts";
-import { buildLeagueCompRun } from "./leagueCompRun.ts";
+import { buildLeagueCompRun, hasCurrentCompRunGraph } from "./leagueCompRun.ts";
+import type { LeagueCompRun } from "./leagueCompRun.ts";
 import { stateCouncils, councilFromLegacyRegion } from "./leagueCouncils.ts";
 import type { LeagueWindSnapshot } from "./leagueScoring.ts";
 import {
@@ -498,7 +499,7 @@ export function createLeaguePreviewClient(
           if(!entry)return fail("This approved comp run is unavailable.");
           const revision=entry.revision??0;
           try {
-            if(!entry.comp_run_data || (entry.reference_point && (entry.comp_run_data as {map?:{lane?:{version:number}}}).map?.lane?.version !== 1)) {
+            if(!hasCurrentCompRunGraph(entry.comp_run_data as LeagueCompRun | null | undefined, Boolean(entry.reference_point))) {
               const original=store.files.get(String(entry.file_path));
               if(!original) return fail("The original track is unavailable.");
               const data=buildLeagueCompRun(await original.text(),Number(entry.ground_elevation_m),entry.wind_snapshot as LeagueWindSnapshot,entry.reference_point as LeagueReferencePoint);
