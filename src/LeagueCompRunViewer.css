@@ -25,6 +25,15 @@
 .league-comp-run .chart-measurement dl { display:flex; flex-wrap:wrap; gap:12px 24px; }
 .league-comp-run .chart-measurement dd { margin:4px 0 0; font-weight:700; }
 .league-comp-run .chart-rotate-hint { display:none; }
+.league-graph-window {
+  display:flex; flex-wrap:wrap; justify-content:space-between; gap:12px 24px;
+  padding-bottom:12px; margin-bottom:14px; border-bottom:1px solid #15586b;
+}
+.league-graph-window-buttons, .league-graph-window-scores { display:flex; flex-wrap:wrap; gap:8px 14px; margin:6px 0 0; }
+.league-graph-window-scores { font-variant-numeric:tabular-nums; }
+.league-graph-window-scores dt { font-size:.8rem; color:#b4dce4; }
+.league-graph-window-scores dd { margin:0; font-weight:700; }
+.league-comp-run .league-graph-window p { margin:4px 0 0; }
 @media(max-width:640px) {
   .league-comp-run header { flex-wrap:wrap; }
   .league-comp-run .card { padding:8px; }

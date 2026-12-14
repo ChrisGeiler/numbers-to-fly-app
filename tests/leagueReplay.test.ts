@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildLeagueReplay, replayPointAt } from "../src/leagueReplay.ts";
-import { leagueWindow, scoreLeagueWindow, LEAGUE_WIND_MODEL } from "../src/leagueScoring.ts";
+import { getLeagueWindowPoints, leagueWindow, scoreLeagueWindow, LEAGUE_WIND_MODEL } from "../src/leagueScoring.ts";
 import { rankLeagueScoreboard } from "../src/leagueScoreboardModel.ts";
 import type { LeagueScoreboardEntry } from "../src/leagueScoreboardModel.ts";
 import { buildLeagueCompRun, compRunWindow } from "../src/leagueCompRun.ts";
@@ -67,13 +67,42 @@ test("league flight graph begins at the recorded 3353 m AGL crossing", () => {
   assert.equal(run.points[0].altitudeM, 3353);
   assert.equal(run.points[0].seconds, 0);
   assert.ok(run.points[1].seconds > 0 && run.points[1].seconds < 0.2);
-  assert.equal(run.graphRangeVersion, 2);
+  assert.equal(run.graphRangeVersion, 3);
   assert.ok(run.points.every((point) => point.altitudeM <= 3353));
   assert.equal(run.map!.points[0].altitudeM, run.exitAltitudeM);
   const window = compRunWindow(run)!;
   assert.ok(window.start > 40);
   const score = scoreLeagueWindow(leagueWindow(source, 100), winds);
   assert.ok(Math.abs(window.end - window.start - score.time_s) < 0.000001);
+});
+
+test("league graph previews use the same scoring math at the standard and adjusted altitudes", () => {
+  const source = csv(3702);
+  const windWithShear = {
+    ...winds,
+    hours: winds.hours.map(({ time }) => ({
+      time, levels: [{ height: 0, north: 2, east: -5 }, { height: 5000, north: 25, east: 0 }],
+    })),
+  };
+  const run = buildLeagueCompRun(source, 100, windWithShear);
+  const previews = run.windowPreviews!;
+  const official = scoreLeagueWindow(leagueWindow(source, 100), windWithShear);
+  for (const metric of ["time_s", "raw_distance_m", "raw_speed_kmh", "corrected_distance_m", "corrected_speed_kmh"] as const) {
+    assert.equal(previews[0]![metric], official[metric]);
+  }
+  const shifted = scoreLeagueWindow(getLeagueWindowPoints(parseFlySightCsv(source), 2610, 1610), windWithShear);
+  assert.equal(previews[10]!.corrected_distance_m, shifted.corrected_distance_m);
+  assert.notEqual(previews[10]!.corrected_distance_m, previews[0]!.corrected_distance_m);
+  assert.ok(previews[10]!.start < previews[0]!.start);
+  assert.ok(previews[-10]!.end > previews[0]!.end);
+  assert.ok(previews[-50]);
+  assert.equal(previews[-60], undefined);
+  assert.equal(previews[860], undefined);
+  assert.ok(!JSON.stringify(previews).includes("jump_at"));
+
+  const raw = buildLeagueCompRun(source, 100, { ...winds, hours: [] });
+  assert.equal(raw.windowPreviews![10]!.raw_distance_m, shifted.raw_distance_m);
+  assert.equal(raw.windowPreviews![10]!.corrected_distance_m, null);
 });
 
 test("league graph waits below the ceiling until downward speed exceeds 10 km/h", () => {

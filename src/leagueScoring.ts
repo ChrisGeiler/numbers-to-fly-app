@@ -41,9 +41,10 @@ export function leagueWindow(csv: string, ground: number) {
     throw new Error(
       "No reliable aircraft exit was detected. This track needs review.",
     );
-  const points = detected.jumpPoints;
-  const top = ground + 2500,
-    bottom = ground + 1500;
+  return getLeagueWindowPoints(detected.jumpPoints, ground + 2500, ground + 1500);
+}
+
+export function getLeagueWindowPoints(points: GpsTrackPoint[], top: number, bottom: number) {
   const start = points.findIndex(
     (p, i) => i > 0 && points[i - 1].altitudeM > top && p.altitudeM <= top,
   );
@@ -138,10 +139,11 @@ export function leagueWindAtPoint(p: GpsTrackPoint, snapshot: LeagueWindSnapshot
     };
 }
 
-export function scoreLeagueWindow(points: GpsTrackPoint[], snapshot: LeagueWindSnapshot) {
+export function measureLeagueWindow(
+  points: GpsTrackPoint[],
+  windAt: (point: GpsTrackPoint) => { north: number; east: number } | null,
+) {
   validateLeagueWindow(points);
-  if (snapshot.model !== LEAGUE_WIND_MODEL)
-    throw new Error("The round requires the fixed GFS Global model.");
   let north = 0,
     east = 0,
     windNorth = 0,
@@ -154,22 +156,41 @@ export function scoreLeagueWindow(points: GpsTrackPoint[], snapshot: LeagueWindS
     (((last.lon - origin.lon) * Math.PI) / 180) *
     6371000 *
     Math.cos((((last.lat + origin.lat) / 2) * Math.PI) / 180);
-  const winds = points.map(p => leagueWindAtPoint(p, snapshot));
+  const winds = points.map(windAt);
+  let windComplete = true;
   for (let i = 1; i < points.length; i++) {
+    const previous = winds[i - 1], current = winds[i];
+    if (!previous || !current) {
+      windComplete = false;
+      break;
+    }
     const dt = (points[i].timestampMs! - points[i - 1].timestampMs!) / 1000;
-    windNorth += ((winds[i - 1].north + winds[i].north) / 2) * dt;
-    windEast += ((winds[i - 1].east + winds[i].east) / 2) * dt;
+    windNorth += ((previous.north + current.north) / 2) * dt;
+    windEast += ((previous.east + current.east) / 2) * dt;
   }
   const time_s = (last.timestampMs! - origin.timestampMs!) / 1000;
   const raw_distance_m = Math.hypot(north, east);
-  const corrected_distance_m = Math.hypot(north - windNorth, east - windEast);
-  const result = {
+  const corrected_distance_m = windComplete ? Math.hypot(north - windNorth, east - windEast) : null;
+  return {
     time_s,
     raw_distance_m,
     raw_speed_kmh: (raw_distance_m / time_s) * 3.6,
     corrected_distance_m,
-    corrected_speed_kmh: (corrected_distance_m / time_s) * 3.6,
-    jump_at: new Date(origin.timestampMs!).toISOString(),
+    corrected_speed_kmh: corrected_distance_m === null ? null : (corrected_distance_m / time_s) * 3.6,
+  };
+}
+
+export function scoreLeagueWindow(points: GpsTrackPoint[], snapshot: LeagueWindSnapshot) {
+  if (snapshot.model !== LEAGUE_WIND_MODEL)
+    throw new Error("The round requires the fixed GFS Global model.");
+  const scores = measureLeagueWindow(points, (point) => leagueWindAtPoint(point, snapshot));
+  if (scores.corrected_distance_m === null || scores.corrected_speed_kmh === null)
+    throw new Error("Archived wind data does not cover the complete scoring window.");
+  const result = {
+    ...scores,
+    corrected_distance_m: scores.corrected_distance_m,
+    corrected_speed_kmh: scores.corrected_speed_kmh,
+    jump_at: new Date(points[0].timestampMs!).toISOString(),
     scoring_version: LEAGUE_SCORING_VERSION,
   };
   if (

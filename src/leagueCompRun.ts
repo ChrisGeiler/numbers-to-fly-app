@@ -1,6 +1,6 @@
 import { COMPETITION_MAX_EXIT_ALTITUDE_M, getDetectedJumpTrack, getValidatedJumpTrack, parseFlySightCsv } from "./gpsAnalysis.ts";
 import type { GpsTrackPoint } from "./gpsAnalysis.ts";
-import { leagueWindAtPoint } from "./leagueScoring.ts";
+import { getLeagueWindowPoints, leagueWindAtPoint, measureLeagueWindow } from "./leagueScoring.ts";
 import type { LeagueWindSnapshot } from "./leagueScoring.ts";
 import {competitionLaneGeometry} from "./competitionLaneFlight.ts";
 import {estimateLanePenalty} from "./competitionLaneMath.ts";
@@ -8,12 +8,19 @@ import type {LanePenaltyEstimate} from "./competitionLaneMath.ts";
 import { validLeagueReference } from "./leagueReference.ts";
 import type { LeagueReferencePoint } from "./leagueReference.ts";
 
-const GRAPH_RANGE_VERSION = 2;
+const GRAPH_RANGE_VERSION = 3;
 const GRAPH_START_DESCENT_MPS = 10 / 3.6;
+export const LEAGUE_WINDOW_STEP_M = 10;
+
+export type LeagueWindowPreview = ReturnType<typeof measureLeagueWindow> & {
+  start: number;
+  end: number;
+};
 
 export type LeagueCompRun = {
   version: 1;
-  graphRangeVersion?: 1 | 2;
+  graphRangeVersion?: 1 | 2 | 3;
+  windowPreviews?: Record<number, LeagueWindowPreview | undefined>;
   exitAltitudeM: number;
   adjustedExit: boolean;
   correctedAvailable: boolean;
@@ -89,6 +96,39 @@ function getLeagueGraphPoints(flight: GpsTrackPoint[], ceilingM: number) {
   return track.filter((point) => point.altitudeM <= ceilingM);
 }
 
+function buildWindowPreviews(
+  graphPoints: GpsTrackPoint[],
+  ground: number,
+  windAt: (point: GpsTrackPoint) => { north: number; east: number } | null,
+) {
+  const origin = graphPoints[0].timestampMs!;
+  const previews: NonNullable<LeagueCompRun["windowPreviews"]> = {};
+
+  function add(offset: number) {
+    try {
+      const points = getLeagueWindowPoints(graphPoints, ground + 2500 + offset, ground + 1500 + offset);
+      previews[offset] = {
+        ...measureLeagueWindow(points, windAt),
+        start: (points[0].timestampMs! - origin) / 1000,
+        end: (points.at(-1)!.timestampMs! - origin) / 1000,
+      };
+      return true;
+    } catch {
+      // An incomplete or invalid recording cannot support this window.
+      return false;
+    }
+  }
+
+  if (add(0)) {
+    for (const step of [-LEAGUE_WINDOW_STEP_M, LEAGUE_WINDOW_STEP_M]) {
+      for (let offset = step; add(offset); offset += step) {
+        // Stop when the next window is outside the recorded flight.
+      }
+    }
+  }
+  return previews;
+}
+
 // Relative time/AGL metrics; optional approved-location map is clipped to this run.
 // Never expose absolute timestamps, originals, account details or weather payloads.
 export function buildLeagueCompRun(csv: string, ground: number, winds: LeagueWindSnapshot, reference?: LeagueReferencePoint | null): LeagueCompRun {
@@ -116,9 +156,15 @@ export function buildLeagueCompRun(csv: string, ground: number, winds: LeagueWin
   if (graphPoints.length < 2)
     throw new Error("The comp run needs recorded descent over 10 km/h at or below 3,353 m AGL.");
   const origin = graphPoints[0].timestampMs!;
+  const graphWinds = new Map<GpsTrackPoint, { north: number; east: number } | null>();
+  const windAt = (point: GpsTrackPoint) => {
+    if (graphWinds.has(point)) return graphWinds.get(point) ?? null;
+    try { return leagueWindAtPoint(point, winds); } catch { return null; }
+  };
   const points = graphPoints.map((point) => {
-    let airspeedMps:number|null=null;
-    try {const wind=leagueWindAtPoint(point,winds); airspeedMps=Math.hypot(point.velNMps-wind.north,point.velEMps-wind.east);} catch { /* No extrapolated or zero-wind correction. */ }
+    const wind = windAt(point);
+    graphWinds.set(point, wind);
+    const airspeedMps = wind ? Math.hypot(point.velNMps - wind.north, point.velEMps - wind.east) : null;
     return {seconds:(point.timestampMs!-origin)/1000,altitudeM:point.altitudeM-ground,
       horizontalSpeedMps:point.horizontalSpeedMps,verticalSpeedMps:point.verticalSpeedMps,airspeedMps};
   });
@@ -149,6 +195,7 @@ export function buildLeagueCompRun(csv: string, ground: number, winds: LeagueWin
       return {lat:point.lat,lon:point.lon,altitudeM:point.altitudeM-ground};
     })} : undefined;
   return {version:1,graphRangeVersion:GRAPH_RANGE_VERSION,exitAltitudeM:clipped[0].altitudeM-ground,
+    windowPreviews:buildWindowPreviews(graphPoints,ground,windAt),
     ...(map ? {map} : {}),
     adjustedExit:validated.isValidJump && validated.exitPoint!==validated.aircraftExitPoint,
     correctedAvailable:points.every(point=>point.airspeedMps!==null),points};

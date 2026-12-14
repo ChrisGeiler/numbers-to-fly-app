@@ -191,11 +191,13 @@ test("public comp run loads only on request for approved published entries and i
   assert.equal(response.data.points.at(-1).altitudeM,1450);
   assert.ok(entry.comp_run_data);
   assert.ok(!JSON.stringify(response.data).includes("file_path"));
-  entry.comp_run_data = { ...response.data, graphRangeVersion: 1, points: [] };
+  entry.comp_run_data = { ...response.data, graphRangeVersion: 2, points: [], windowPreviews: undefined };
   const refreshed = await visitor.functions.invoke("league-flight", {body:{entry_id:id}});
   assert.equal(refreshed.error, null);
-  assert.equal(refreshed.data.graphRangeVersion, 2);
+  assert.equal(refreshed.data.graphRangeVersion, 3);
   assert.ok(refreshed.data.points.length > 0);
+  assert.ok(refreshed.data.windowPreviews[0].time_s > 0);
+  assert.equal(entry.time_s, refreshed.data.windowPreviews[0].time_s);
   store.rounds[0].published=false;
   assert.ok((await visitor.functions.invoke("league-flight",{body:{entry_id:id}})).error);
   store.rounds[0].published=true;
