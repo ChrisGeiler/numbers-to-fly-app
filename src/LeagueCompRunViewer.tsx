@@ -106,7 +106,7 @@ export default function LeagueCompRunViewer({client, entry, onClose}: {
                 <div><dt>Speed</dt><dd>{formatScore(previewSpeed, "km/h", 1)}</dd></div>
               </dl>
               {windowOffsetM !== 0 && <p>League {entry.task} preview: {formatScore(taskScore, entry.unit, scoreDigits)}
-                {formattedDelta !== null && ` (${formattedDelta} ${entry.unit} vs standard window)`}</p>}
+                {formattedDelta !== null && ` (${formattedDelta} ${entry.unit} vs comp window)`}</p>}
             </> : <p>This recording has insufficient data to preview a complete scoring window.</p>}
           </div>
         </div>
