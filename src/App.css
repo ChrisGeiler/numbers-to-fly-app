@@ -1123,6 +1123,37 @@ button:disabled {
   opacity: 0.45;
 }
 
+.graph-window-bar,
+.graph-window-scores {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.graph-window-bar {
+  justify-content: space-between;
+  margin-bottom: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #8495ac55;
+}
+
+.graph-window-bar .window-adjust-controls {
+  margin: 6px 0 0;
+}
+
+.graph-window-bar button:disabled {
+  opacity: .5;
+  cursor: default;
+}
+
+.graph-window-scores {
+  margin-top: 6px;
+  gap: 4px 14px;
+  min-height: 40px;
+}
+
 .window-adjust-controls {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

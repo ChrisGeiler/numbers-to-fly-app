@@ -5724,6 +5724,7 @@ function pinBestLogbookJumps(jumps: SavedJump[]): SavedJump[] {
         setTrackInfoEditJumpId(null);
       }
       setRawGpsCsv(originalCsv);
+      setWindowOffsetM(0);
       setManualExitTimestampMs(savedManualExitTimestampMs);
       setIsSettingManualExit(false);
       setGpsTrackPoints(workingTrackPoints);
@@ -7524,6 +7525,7 @@ if (activePage === "lane") {
                       getManualExitTimestampMs(storedCsvText);
                     const csvText = stripManualExitMetadata(storedCsvText);
                     setRawGpsCsv(csvText);
+                    setWindowOffsetM(0);
                     setManualExitTimestampMs(importedManualExitTimestampMs);
                     setIsSettingManualExit(false);
 
@@ -8550,6 +8552,8 @@ if (activePage === "lane") {
           : top100mFlare.distanceM;
 
     const fullJumpPoints = trimTrackAfterLanding(jumpTrackPoints);
+    const canRaiseWindow = !!getScoringWindowResult(fullJumpPoints, windowOffsetM + 10);
+    const canLowerWindow = !!getScoringWindowResult(fullJumpPoints, windowOffsetM - 10);
 
     const scoringWindowEndAltitudeM =
       jumpTrackPoints[scoringWindowResult.endIndex].altitudeM;
@@ -8989,6 +8993,7 @@ if (activePage === "lane") {
         <div className="window-adjust-controls">
           <button
             type="button"
+            disabled={!canLowerWindow}
             onClick={() =>
               setWindowOffsetM((current) => current - 10)
             }
@@ -9005,6 +9010,7 @@ if (activePage === "lane") {
 
           <button
             type="button"
+            disabled={!canRaiseWindow}
             onClick={() =>
               setWindowOffsetM((current) => current + 10)
             }
@@ -9454,7 +9460,32 @@ if (activePage === "lane") {
           onGraphViewChange={setGraphView}
           scoreMode={jumpScoreMode}
           onScoreModeChange={setJumpScoreMode}
-        />
+        >
+          <div className="graph-window-bar">
+            <div>
+              <strong>Scoring window · {2500 + windowOffsetM}–{1500 + windowOffsetM} m</strong>
+              <div className="window-adjust-controls">
+                <button type="button" disabled={!canRaiseWindow}
+                  aria-label="Raise scoring window by 10 metres"
+                  onClick={() => setWindowOffsetM(current => current + 10)}>↑ 10 m</button>
+                <button type="button" disabled={!canLowerWindow}
+                  aria-label="Lower scoring window by 10 metres"
+                  onClick={() => setWindowOffsetM(current => current - 10)}>↓ 10 m</button>
+                <button type="button" disabled={windowOffsetM === 0}
+                  onClick={() => setWindowOffsetM(0)}>Reset</button>
+              </div>
+            </div>
+            <div role="status" aria-atomic="true">
+              {usingCorrectedScores ? "Corrected" : "Raw"} scores
+              {windowOffsetM !== 0 && ` · Preview (${windowOffsetM > 0 ? "+" : ""}${windowOffsetM} m)`}
+              <div className="graph-window-scores">
+                <strong>{formatNumber(timeInWindowSeconds, 3)} s</strong>
+                <strong>{formatNumber(windowDistanceM, 2)} m</strong>
+                <strong>{formatNumber(averageHorizontalSpeedKmh, 3)} km/h</strong>
+              </div>
+            </div>
+          </div>
+        </InteractiveTrackChart>
       </div>
 
       <section className="card competition-lane-card">

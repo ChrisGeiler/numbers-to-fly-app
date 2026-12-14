@@ -8,6 +8,7 @@ import { degToRad, normalizeDeg } from './flight/geo';
 import { numberFromInput, interpolateDirection, interpolateNumber, getDisplayHorizontalSpeedMps, getDisplayTotalSpeedMps, getDisplayGlideRatio } from './flightChartMath';
 import type { WindLayer } from './flightChartMath';
 export default function InteractiveTrackChart({
+  children,
   points,
   playbackPosition,
   recordedTimes,
@@ -33,6 +34,7 @@ export default function InteractiveTrackChart({
   playbackPosition?: number;
   recordedTimes?: number[];
   windowOffsetM: number;
+  children?: React.ReactNode;
   winds: WindLayer[];
   graphView: "comp" | "full";
   onGraphViewChange: (view: "comp" | "full") => void;
@@ -508,6 +510,7 @@ const diveAngleDeg =
 
   return (
     <section className="card">
+      {children}
       <div className="interactive-chart-heading">
         <div>
           <h2>Interactive Flight Graph</h2>
