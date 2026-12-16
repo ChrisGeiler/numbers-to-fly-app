@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { supabase } from "./supabase";
 import { leagueTasks, leagueTaskUnit, leagueTaskValue, rankLeagueScoreboard } from "./leagueScoreboardModel";
 import type { LeagueScoreboardEntry, LeagueTask } from "./leagueScoreboardModel";
@@ -21,10 +21,8 @@ export default function LeagueScoreboard({ client, rows, roundTitle, onRefresh, 
   const [loading, setLoading] = useState(false);
   const [detail,setDetail]=useState<{id:string;name:string;task:string;attempt:number;score:number;unit:string}|null>(null);
   const sequence = useRef(0);
-  const categoryRows = rows.filter(entry => (entry.category ?? "open") === category);
-  const { leaders, rows: ranked } = rankLeagueScoreboard(rows, task, category);
+  const ranked = useMemo(() => rankLeagueScoreboard(rows, task, category).rows, [rows, task, category]);
   const tasks = task === "overall" ? [...leagueTasks] : [task];
-  const counts = Object.fromEntries(leagueTasks.map(d => [d, Math.max(1, ...categoryRows.filter(e => e.discipline === d).map(e => e.attempt))]));
   const selectedKey = selected.join("|");
   useEffect(() => {
     sequence.current++;
@@ -33,10 +31,11 @@ export default function LeagueScoreboard({ client, rows, roundTitle, onRefresh, 
     setError("");
   }, [selectedKey]);
   useEffect(() => {
-    const allowed = new Set(rows.filter(e => e.replay_available).map(e => e.id));
+    const bestEntries = ranked.flatMap(pilot => Object.values(pilot.bestEntries));
+    const allowed = new Set(bestEntries.filter(entry => entry.replay_available).map(entry => entry.id));
     setSelected(current => current.every(id => allowed.has(id)) ? current : current.filter(id => allowed.has(id)));
-    setDetail(current => current && !rows.some(entry => entry.id === current.id) ? null : current);
-  }, [rows]);
+    setDetail(current => current && !bestEntries.some(entry => entry.id === current.id) ? null : current);
+  }, [ranked]);
   useEffect(() => () => { sequence.current++; }, []);
   function toggle(id: string) {
     setSelected(current => current.includes(id) ? current.filter(value => value !== id)
@@ -74,42 +73,39 @@ export default function LeagueScoreboard({ client, rows, roundTitle, onRefresh, 
         className={task === value ? "active" : ""} onClick={() => setTask(value)}>{value === "overall" ? "Scoreboard" : value}</button>)}
     </div>
     <div className="league-replay-selection">
-      <div><strong>{selected.length} / 4 tracks selected</strong><p className="league-caption">Click a jump score to view its full comp run. Use the checkboxes to select up to four flights for replay. Flight data loads only when opened.</p></div>
+      <div><strong>{selected.length} / 4 tracks selected</strong><p className="league-caption">Click a score to view its full comp run. Select up to four flights to replay together.</p></div>
       <div className="league-review-actions">
         <button className="league-button" disabled={!selected.length || loading} onClick={() => void openReplay()}>{loading ? "Loading replay…" : `Replay selected (${selected.length}) ▶`}</button>
         <button className="league-secondary" disabled={!selected.length} onClick={() => setSelected([])}>Clear selection</button>
       </div>
     </div>
-    {isRefreshing ? <p role="status">Loading scoreboard…</p> : scoreboardError ? <p className="league-notice" role="alert">{scoreboardError}</p> : !categoryRows.length ? <div className="league-empty"><h3>{pastRound ? "No approved results in this category." : "A fresh scoreboard."}</h3><p>{pastRound ? "No scores have been published for this category in this round." : "Approved scores will appear here for this round."}</p></div> :
-      <div className="league-table-scroll" tabIndex={0} role="region" aria-label="Round scores, scroll horizontally for all attempts">
-        <table className="league-scoreboard-table">
+    {isRefreshing ? <p role="status">Loading scoreboard…</p> : scoreboardError ? <p className="league-notice" role="alert">{scoreboardError}</p> : !ranked.length ? <div className="league-empty"><h3>{pastRound ? "No approved results in this category." : "A fresh scoreboard."}</h3><p>{pastRound ? "No scores have been published for this category in this round." : "Approved scores will appear here for this round."}</p></div> :
+      <div className="league-table-scroll" tabIndex={0} role="region" aria-label="Best scores by task">
+        <table className={`league-scoreboard-table${task === "overall" ? " league-scoreboard-overall" : ""}`}>
           <caption className="league-caption">Wind-corrected speed and distance · measured time · approved entries only</caption>
           <thead>
-            <tr><th rowSpan={2} scope="col">Rank</th><th rowSpan={2} scope="col" className="league-scoreboard-name">Competitor</th>
-              {tasks.map(d => <th key={d} scope="colgroup" colSpan={counts[d] + 1} className="league-task-group">{d} / {leagueTaskUnit(d)}</th>)}
-              <th rowSpan={2} scope="col">{task === "overall" ? "Round points" : "Task points"}</th></tr>
-            <tr>{tasks.map(d => <Fragment key={d}>{Array.from({length: counts[d]}, (_, i) => <th scope="col" key={i}>Jump {i + 1}</th>)}<th scope="col">Best / %</th></Fragment>)}</tr>
+            <tr><th scope="col">Rank</th><th scope="col" className="league-scoreboard-name">Competitor</th>
+              {tasks.map(d => <th key={d} scope="col" className="league-task-score-heading">Best {d} <span>({leagueTaskUnit(d)})</span></th>)}
+              <th scope="col">{task === "overall" ? "Round points" : "Task points"}</th></tr>
           </thead>
           <tbody>{ranked.map(pilot => <tr key={pilot.id}>
             <td>{pilot.rank}</td><th scope="row" className="league-scoreboard-name">{pilot.name}<small>{[...new Set(pilot.entries.map(entry => entry.suit_name).filter(Boolean))].join(" / ")}</small><small>{pilot.region}</small></th>
-            {tasks.map(d => <Fragment key={d}>{Array.from({length: counts[d]}, (_, i) => {
-              const entry = pilot.entries.find(e => e.discipline === d && e.attempt === i + 1);
-              if (!entry) return <td key={i} className="league-no-score">—</td>;
+            {tasks.map(d => {
+              const entry = pilot.bestEntries[d];
+              if (!entry) return <td key={d} className="league-no-score">—</td>;
               const value = leagueTaskValue(entry);
-              const percent = leaders[d] > 0 ? 100 * value / leaders[d] : 0;
-              const isBest = Math.abs(value - pilot.best[d]) < 0.000001;
-              return <td key={i}><div className={`league-score-pick ${selected.includes(entry.id) ? "selected" : ""}`}>
+              return <td key={d}><div className={`league-score-pick ${selected.includes(entry.id) ? "selected" : ""}`}>
                 <input type="checkbox" checked={selected.includes(entry.id)} disabled={!entry.replay_available || (selected.length >= 4 && !selected.includes(entry.id))}
-                  onChange={() => toggle(entry.id)} aria-label={`Replay ${pilot.name}, ${d}, jump ${i + 1}`} />
-                <button type="button" className="league-comp-score" onClick={()=>setDetail({id:entry.id,name:pilot.name,task:d,attempt:i+1,score:value,unit:leagueTaskUnit(d)})}
-                  aria-label={`View ${pilot.name}, ${d}, jump ${i+1} comp run`}><b>{value.toFixed(d === "time" ? 2 : 1)}</b><small>{percent.toFixed(1)}%{isBest ? " · Best" : ""}</small></button>
+                  onChange={() => toggle(entry.id)} aria-label={`Replay ${pilot.name}, ${d}, jump ${entry.attempt}`} />
+                <button type="button" className="league-comp-score" onClick={()=>setDetail({id:entry.id,name:pilot.name,task:d,attempt:entry.attempt,score:value,unit:leagueTaskUnit(d)})}
+                  aria-label={`View ${pilot.name}, ${d}, jump ${entry.attempt} comp run`}><b>{value.toFixed(d === "time" ? 2 : 1)}</b><small>{pilot.points[d].toFixed(1)}%</small></button>
               </div></td>;
-            })}<td className="league-best-score">{pilot.entries.some(e => e.discipline === d) ? pilot.points[d].toFixed(1) + "%" : "—"}</td></Fragment>)}
+            })}
             <td className="league-round-total">{(task === "overall" ? pilot.total : pilot.points[task]).toFixed(1)}</td>
           </tr>)}</tbody>
         </table>
       </div>}
-    <p className="league-caption">Best approved jump per task counts: up to 100 points per task and 300 per round. All attempts remain visible. Missing tasks score zero; equal scores share rank.</p>
+    <p className="league-caption">The best approved jump per task earns up to 100 points, for a round total of up to 300. Missing tasks earn zero points. Tied scores share rank.</p>
     {error && <p className="league-notice" role="alert">{error}</p>}
     {replay.length > 0 && <Suspense fallback={<p>Opening replay…</p>}><LeagueReplay key={replay.map(r => r.id).join("|")} tracks={replay} /></Suspense>}
     {detail && <Suspense fallback={<p role="status">Opening comp run…</p>}><LeagueCompRunViewer key={detail.id} client={client} entry={detail} onClose={()=>setDetail(null)} /></Suspense>}

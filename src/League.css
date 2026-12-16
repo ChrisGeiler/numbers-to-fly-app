@@ -1100,9 +1100,11 @@ button:disabled {
 }
 .league-replay-selection .league-caption { margin: 7px 0 0; }
 .league-replay-selection .league-review-actions { padding: 0; margin: 0; flex-shrink: 0; }
-.league-scoreboard-table { min-width: 900px; }
+.league-scoreboard-table { min-width: 410px; }
+.league-scoreboard-table.league-scoreboard-overall { min-width: 650px; }
 .league-scoreboard-table caption { text-align: left; padding-bottom: 14px; }
-.league-scoreboard-table thead .league-task-group { text-align: center; border-left: 1px solid #cdd5c1; text-transform: capitalize; }
+.league-scoreboard-table thead .league-task-score-heading { padding-left: 32px; }
+.league-task-score-heading span { white-space: nowrap; }
 .league-scoreboard-table th, .league-scoreboard-table td { padding: 12px 10px; }
 .league-scoreboard-table small { display: block; font-size: 0.75rem; font-weight: 400; margin-top: 5px; color: #657269; }
 .league-scoreboard-table .league-scoreboard-name { position: sticky; left: 0; background: #f7f7ef; z-index: 1; min-width: 145px; }
@@ -1113,7 +1115,6 @@ button:disabled {
 .league-comp-score:hover { color:#47663a; }
 .league-score-pick input { accent-color: #557c30; width: 16px; height: 16px; }
 .league-score-pick b { font-size: 1rem; }
-.league-best-score { font-weight: 600; background: #f2f4ea; }
 .league-round-total { font-size: 1.125rem; font-weight: 700; }
 .league-no-score { color: #849185; text-align: center; }
 .league-pending-editor { padding: 20px; border: 1px solid #cad4ba; background: #f4f6ed; margin-top: 20px; }

@@ -32,11 +32,20 @@ export function rankLeagueScoreboard(entries: LeagueScoreboardEntry[], task: Lea
     grouped.set(row.id, row);
   }
   const rows = [...grouped.values()].map(row => {
+    const bestEntries: Partial<Record<LeagueTask, LeagueScoreboardEntry>> = {};
+    for (const entry of row.entries) {
+      const current = bestEntries[entry.discipline];
+      const value = leagueTaskValue(entry);
+      if (!current || value > leagueTaskValue(current) ||
+        (value === leagueTaskValue(current) && entry.attempt < current.attempt)) {
+        bestEntries[entry.discipline] = entry;
+      }
+    }
     const best = Object.fromEntries(leagueTasks.map(d => [d,
-      Math.max(0, ...row.entries.filter(e => e.discipline === d).map(leagueTaskValue))]));
+      Math.max(0, bestEntries[d] ? leagueTaskValue(bestEntries[d]) : 0)]));
     const points = Object.fromEntries(leagueTasks.map(d => [d, leaders[d] > 0 ? 100 * best[d] / leaders[d] : 0]));
     const total = leagueTasks.reduce((sum, d) => sum + points[d], 0);
-    return { ...row, best, points, total, sort: task === "overall" ? total : points[task] };
+    return { ...row, best, bestEntries, points, total, sort: task === "overall" ? total : points[task] };
   }).sort((a, b) => b.sort - a.sort || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   return { leaders, rows: rows.map(row => ({ ...row, rank: rows.findIndex(r => Math.abs(r.sort - row.sort) < 0.000001) + 1 })) };
 }

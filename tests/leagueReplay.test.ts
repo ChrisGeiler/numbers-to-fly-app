@@ -176,6 +176,20 @@ test("round scoreboard counts best approved attempt only, preserves ties and zer
   assert.ok(Object.values(complete.rows[0].points).every(value=>value===100));
 });
 
+test("the scoreboard exposes one best jump per task and uses the earlier attempt for an exact tie", () => {
+  const attempts = [
+    entry("distance-first", "A", "distance", 2200),
+    { ...entry("distance-second", "A", "distance", 2400), attempt: 2 },
+    { ...entry("time-second", "A", "time", 60), attempt: 2 },
+    entry("time-first", "A", "time", 60),
+  ];
+  const [pilot] = rankLeagueScoreboard(attempts).rows;
+  assert.equal(pilot.bestEntries.distance?.id, "distance-second");
+  assert.equal(pilot.bestEntries.time?.id, "time-first");
+  assert.equal(pilot.bestEntries.speed, undefined);
+  assert.equal(pilot.total, 200);
+});
+
 test("category leaders and round points stay independent even for the same competitor", () => {
   const rows = [
     {...entry("b1","A","speed",120),category:"beginner" as const},
